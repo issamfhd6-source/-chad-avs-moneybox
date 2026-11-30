@@ -24,13 +24,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          api-level: 34
-          build-tools: '34.0.0'
-          accept-android-licenses: true
-
       - name: Initialize Capacitor and Add Android Platform
         run: |
           npm init -y
@@ -43,10 +36,11 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Chad-A-V-S-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
