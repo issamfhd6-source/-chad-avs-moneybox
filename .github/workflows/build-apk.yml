@@ -26,11 +26,15 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          api-level: 34
+          build-tools: '34.0.0'
+          accept-android-licenses: true
 
       - name: Initialize Capacitor and Add Android Platform
         run: |
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "Chad A. V. S" "com.chadavs.moneybox" --web-dir=www
           npx cap add android
           npx cap sync android
