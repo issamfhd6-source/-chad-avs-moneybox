@@ -13,6 +13,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify www/index.html exists
+        run: |
+          ls -la www/
+          test -f www/index.html
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -27,7 +32,7 @@ jobs:
       - name: Initialize Capacitor and Add Android Platform
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
           npx cap init "Chad A. V. S" "com.chadavs.moneybox" --web-dir=www
           npx cap add android
           npx cap sync android
