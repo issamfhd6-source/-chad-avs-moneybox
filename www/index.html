@@ -607,6 +607,13 @@
   <div class="modal" id="editModal">
     <div class="modal-card">
       <div class="modal-head">
+        <h3 class="modal-title" id="editModalTitle">تعديل</h3>
+   <button class="btn-sm btn-danger" data-close="editModal">إغلاق</button>
+      </div>
+      <div id="editModalBody"></div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
         <script>
 (function() {
   // معامل التحويل المضمن برمجياً: 1 ل.س جديدة = 100 ل.س قديمة
@@ -1438,14 +1445,6 @@
     }
   });
 
-        <h3 class="modal-title" id="editModalTitle">تعديل</h3>
-   <button class="btn-sm btn-danger" data-close="editModal">إغلاق</button>
-      </div>
-      <div id="editModalBody"></div>
-    </div>
-  </div>
-
-  <div class="toast" id="toast"></div>
      // الآلة الحاسبة
           
   let calcExpr = "";
