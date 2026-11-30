@@ -1,1 +1,96 @@
+name: Build Android APK
 
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Verify www/index.html exists
+        run: |
+          test -f www/index.html
+          ls -la www/
+
+      - name: Initialize and sync Capacitor Android
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
+          npx cap init "Chad A. V. S" "com.chadavs.vault" --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure storage permissions in AndroidManifest.xml
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          test -f "$MANIFEST"
+
+          python3 - << 'EOF'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          content = p.read_text(encoding="utf-8")
+
+          ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ns)
+          root = ET.fromstring(content)
+
+          def ensure_perm(name, max_sdk=None):
+              for elem in root.findall("uses-permission"):
+                  if elem.attrib.get(f"{{{ns}}}name") == name:
+                      if max_sdk is not None:
+                          elem.set(f"{{{ns}}}maxSdkVersion", str(max_sdk))
+                      return
+              attrs = {f"{{{ns}}}name": name}
+              if max_sdk is not None:
+                  attrs[f"{{{ns}}}maxSdkVersion"] = str(max_sdk)
+              elem = ET.Element("uses-permission", attrs)
+              app = root.find("application")
+              idx = list(root).index(app) if app is not None else len(root)
+              root.insert(idx, elem)
+
+          ensure_perm("android.permission.READ_EXTERNAL_STORAGE", 32)
+          ensure_perm("android.permission.WRITE_EXTERNAL_STORAGE", 29)
+
+          app = root.find("application")
+          if app is not None and f"{{{ns}}}requestLegacyExternalStorage" not in app.attrib:
+              app.set(f"{{{ns}}}requestLegacyExternalStorage", "true")
+
+          tree = ET.ElementTree(root)
+          ET.indent(tree, space="    ")
+          p.write_text(ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n", encoding="utf-8")
+          EOF
+
+      - name: Grant permissions and build debug APK
+        run: |
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chad-A-V-S-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          
