@@ -761,7 +761,380 @@
 
     return rem <= 1e-7;
   }
+<script>
+(function() {
+  // معامل التحويل المضمن برمجياً: 1 ل.س جديدة = 100 ل.س قديمة
+  const OLD_PER_NEW = 100;
+  const STORAGE_KEY = "CHAD_A_V_S_VAULT_V1";
 
+  // مسار الحفظ الثابت المضمّن في الكود (بدون اختيار مجلد يدوي)
+  const FIXED_BACKUP_FOLDER = "Download/Chad A. V. S";
+  const FIXED_BACKUP_BASENAME = "ChadAVS_Backup";
+
+  let pendingSupplement = null;
+
+  let state = {
+    rateUsdToNew: 0,
+    categories: [],
+    deposits: [],
+    expenses: [],
+    backupConfig: {
+      format: "csv",
+      mode: "replace",
+      lastAutoDate: "",
+      lastSavedAt: "",
+      lastSavedPath: ""
+    }
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 3500);
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = {
+          rateUsdToNew: Number(parsed.rateUsdToNew) || 0,
+          categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+          deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          backupConfig: Object.assign({
+            format: "csv",
+            mode: "replace",
+            lastAutoDate: "",
+            lastSavedAt: "",
+            lastSavedPath: ""
+          }, parsed.backupConfig || {})
+        };
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      showToast("تعذر حفظ البيانات في التخزين المحلي");
+      return false;
+    }
+  }
+
+  function nowStamp() {
+    const d = new Date();
+    const days = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    const dayName = days[d.getDay()];
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${dayName} ${yyyy}-${mm}-${dd} ${hh}:${min}`;
+  }
+
+  function dateKey() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function fmtNum(n) {
+    const num = Number(n) || 0;
+    if (!Number.isFinite(num)) return "0";
+    return Number.isInteger(num) ? num.toLocaleString("en-US") : num.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function currLabel(c) {
+    if (c === "new") return "ل.س جديدة";
+    if (c === "old") return "ل.س قديمة";
+    if (c === "usd") return "دولار $";
+    return c;
+  }
+
+  function prioLabel(p) {
+    if (p === "necessities") return "الضروريات";
+    if (p === "normal") return "عادية";
+    if (p === "luxuries") return "كماليات";
+    return p;
+  }
+
+  function prioBadgeClass(p) {
+    if (p === "necessities") return "b-nec";
+    if (p === "normal") return "b-nor";
+    return "b-lux";
+  }
+
+  function convertAmount(amount, fromCurr, toCurr) {
+    const val = Number(amount) || 0;
+    if (val === 0 || fromCurr === toCurr) return val;
+    const rate = Number(state.rateUsdToNew) || 0;
+
+    let inNew = 0;
+    if (fromCurr === "new") inNew = val;
+    else if (fromCurr === "old") inNew = val / OLD_PER_NEW;
+    else if (fromCurr === "usd") {
+      if (rate <= 0) return NaN;
+      inNew = val * rate;
+    }
+
+    if (toCurr === "new") return inNew;
+    if (toCurr === "old") return inNew * OLD_PER_NEW;
+    if (toCurr === "usd") {
+      if (rate <= 0) return NaN;
+      return inNew / rate;
+    }
+    return 0;
+  }
+
+  function getCategoryBalanceInCurr(cat, targetCurr) {
+    const bNew = Number(cat.balanceNew) || 0;
+    const bOld = Number(cat.balanceOld) || 0;
+    const bUsd = Number(cat.balanceUsd) || 0;
+
+    const cNew = convertAmount(bNew, "new", targetCurr);
+    const cOld = convertAmount(bOld, "old", targetCurr);
+    const cUsd = convertAmount(bUsd, "usd", targetCurr);
+
+    if (Number.isNaN(cNew) || Number.isNaN(cOld) || Number.isNaN(cUsd)) {
+      return NaN;
+    }
+    return cNew + cOld + cUsd;
+  }
+
+  // خصم مبلغ محدد بعملة معينة من رصيد الصنف بأقل تحويل ممكن
+  function deductFromCategory(cat, amountNeeded, curr) {
+    let rem = Number(amountNeeded) || 0;
+    if (rem <= 0) return true;
+
+    const avail = getCategoryBalanceInCurr(cat, curr);
+    if (Number.isNaN(avail) || avail + 1e-9 < rem) {
+      return false;
+    }
+
+    // 1) الخصم المباشر من العملة نفسها أولاً
+    if (curr === "new") {
+      const take = Math.min(cat.balanceNew || 0, rem);
+      cat.balanceNew = (cat.balanceNew || 0) - take;
+      rem -= take;
+    } else if (curr === "old") {
+      const take = Math.min(cat.balanceOld || 0, rem);
+      cat.balanceOld = (cat.balanceOld || 0) - take;
+      rem -= take;
+    } else if (curr === "usd") {
+      const take = Math.min(cat.balanceUsd || 0, rem);
+      cat.balanceUsd = (cat.balanceUsd || 0) - take;
+      rem -= take;
+    }
+
+    // 2) إذا تبقى جزء، نحوله من العملات الأخرى في الصنف
+    const order = curr === "new" ? ["old", "usd"] : (curr === "old" ? ["new", "usd"] : ["new", "old"]);
+    for (const otherCurr of order) {
+      if (rem <= 1e-9) break;
+      const prop = otherCurr === "new" ? "balanceNew" : (otherCurr === "old" ? "balanceOld" : "balanceUsd");
+      const otherBal = Number(cat[prop]) || 0;
+      if (otherBal <= 0) continue;
+
+      const otherInTarget = convertAmount(otherBal, otherCurr, curr);
+      if (Number.isNaN(otherInTarget) || otherInTarget <= 0) continue;
+
+      if (otherInTarget >= rem - 1e-9) {
+        const neededInOther = convertAmount(rem, curr, otherCurr);
+        cat[prop] = Math.max(0, otherBal - neededInOther);
+        rem = 0;
+      } else {
+        cat[prop] = 0;
+        rem -= otherInTarget;
+      }
+    }
+
+    return rem <= 1e-7;
+  }
+
+  function formatCategoryRemainingText(cat) {
+    return `${cat.name} [المتبقي: ${fmtNum(cat.balanceNew || 0)} ل.س جديدة | ${fmtNum(cat.balanceOld || 0)} ل.س قديمة | ${fmtNum(cat.balanceUsd || 0)} $]`;
+  }
+
+  function getTotals() {
+    let sumNew = 0;
+    let sumOld = 0;
+    let sumUsd = 0;
+
+    state.categories.forEach(cat => {
+      sumNew += Number(cat.balanceNew) || 0;
+      sumOld += Number(cat.balanceOld) || 0;
+      sumUsd += Number(cat.balanceUsd) || 0;
+    });
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    const totalNewEq = sumNew + (sumOld / OLD_PER_NEW) + (rate > 0 ? sumUsd * rate : 0);
+    const totalOldEq = totalNewEq * OLD_PER_NEW;
+    const totalUsdEq = rate > 0 ? totalNewEq / rate : sumUsd;
+
+    return { totalNewEq, totalOldEq, totalUsdEq };
+  }
+
+  function renderTotals() {
+    const t = getTotals();
+    document.getElementById("totalNew").textContent = fmtNum(t.totalNewEq);
+    document.getElementById("totalOld").textContent = fmtNum(t.totalOldEq);
+    document.getElementById("totalUsd").textContent = fmtNum(t.totalUsdEq);
+    document.getElementById("rateInput").value = state.rateUsdToNew || "";
+  }
+
+  function refreshSelects() {
+    const depCat = document.getElementById("depCatSelect");
+    const expCat = document.getElementById("expCatSelect");
+    const opts = state.categories.length
+      ? state.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("")
+      : `<option value="">لا توجد أصناف بعد</option>`;
+
+    depCat.innerHTML = opts;
+    expCat.innerHTML = opts;
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderVaultCategories() {
+    const box = document.getElementById("vaultCategoriesList");
+    if (!state.categories.length) {
+      box.innerHTML = `<div class="empty-msg">لا توجد أصناف مضافة في الخزنة بعد.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.categories.map(cat => `
+      <div class="item-card">
+        <div class="item-top">
+          <strong>${escapeHtml(cat.name)}</strong>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-primary btn-sm" data-edit-cat="${cat.id}">تعديل</button>
+            <button class="btn-danger btn-sm" data-del-cat="${cat.id}">حذف</button>
+          </div>
+        </div>
+        <div style="font-size:0.88rem;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;">
+          <span>ل.س جديدة: <strong style="color:#fff;">${fmtNum(cat.balanceNew)}</strong></span>
+          <span>ل.س قديمة: <strong style="color:#fff;">${fmtNum(cat.balanceOld)}</strong></span>
+          <span>دولار $: <strong style="color:#fff;">${fmtNum(cat.balanceUsd)}</strong></span>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function renderExpensesAll() {
+    const container = document.getElementById("expSectionsList");
+    const priorities = [
+      { key: "necessities", title: "الضروريات", badgeClass: "b-nec" },
+      { key: "normal", title: "عادية", badgeClass: "b-nor" },
+      { key: "luxuries", title: "كماليات", badgeClass: "b-lux" }
+    ];
+
+    if (!state.expenses.length) {
+      container.innerHTML = `<div class="empty-msg">لا توجد مصروفات مسجلة حتى الآن.</div>`;
+      return;
+    }
+
+    container.innerHTML = priorities.map(p => {
+      const list = state.expenses.filter(e => e.priority === p.key);
+      const cardsHtml = list.length
+        ? list.map(exp => {
+            const splitInfo = exp.supplementCategoryName
+              ? `<div style="font-size:0.82rem;color:#fcd34d;margin-top:4px;">مُكمَّل من صنف آخر: ${escapeHtml(exp.supplementCategoryName)} (${fmtNum(exp.supplementAmount)} ${currLabel(exp.currency)})</div>`
+              : "";
+            return `
+              <div class="item-card" style="margin-bottom:8px;">
+                <div class="item-top">
+                  <div>
+                    <span class="badge ${p.badgeClass}">${p.title}</span>
+                    <strong style="margin-right:6px;">${fmtNum(exp.amount)} ${currLabel(exp.currency)}</strong>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn-primary btn-sm" data-edit-exp="${exp.id}">تعديل</button>
+                    <button class="btn-danger btn-sm" data-del-exp="${exp.id}">حذف</button>
+                  </div>
+                </div>
+                <div style="font-size:0.85rem;color:var(--muted);">
+                  الصنف الأساسي: <strong>${escapeHtml(exp.categoryName)}</strong>
+                  ${exp.note ? ` — ${escapeHtml(exp.note)}` : ""}
+                </div>
+                ${splitInfo}
+                <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;">${escapeHtml(exp.date)}</div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg" style="padding:10px;">لا توجد مصروفات في قسم ${p.title}.</div>`;
+
+      return `
+        <div class="section-box">
+          <div class="section-head">
+            <strong>${p.title} (${list.length})</strong>
+          </div>
+          ${cardsHtml}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function openSupplementBox(mainCat, curr, totalAmount, mainAvailable, note, priority) {
+    const shortfall = Math.max(0, totalAmount - mainAvailable);
+    const otherCats = state.categories.filter(c => {
+      if (c.id === mainCat.id) return false;
+      const bal = getCategoryBalanceInCurr(c, curr);
+      return !Number.isNaN(bal) && bal + 1e-9 >= shortfall;
+    });
+
+    const suppBox = document.getElementById("supplementBox");
+    const suppMsg = document.getElementById("supplementMsg");
+    const suppSelect = document.getElementById("suppCatSelect");
+
+    if (!otherCats.length) {
+      pendingSupplement = null;
+      suppBox.style.display = "none";
+      showToast(`رصيد الصنف (${mainCat.name}) غير كافٍ، ولا يوجد صنف آخر يغطي المتبقي (${fmtNum(shortfall)} ${currLabel(curr)}).`);
+      return;
+    }
+
+    pendingSupplement = {
+      mainCatId: mainCat.id,
+      mainCatName: mainCat.name,
+      curr,
+      totalAmount,
+      mainTake: mainAvailable,
+      shortfall,
+      note,
+      priority
+    };
+
+    suppMsg.textContent = `رصيد "${mainCat.name}" المتاح هو ${fmtNum(mainAvailable)} ${currLabel(curr)}، والمتبقي لتغطية المصروف هو ${fmtNum(shortfall)} ${currLabel(curr)}. اختر صنفاً آخر:`;
+    suppSelect.innerHTML = otherCats.map(c => {
+      const bal = getCategoryBalanceInCurr(c, curr);
+      return `<option value="${c.id}">${escapeHtml(c.name)} (المتاح: ${fmtNum(bal)} ${currLabel(curr)})</option>`;
+    }).join("");
+
+    suppBox.style.display = "block";
+  }
+
+  function hideSupplementBox() {
+    pendingSupplement = null;
+    document.getElementById("supplementBox").style.display = "none";
+    document.getElementById("supplementMsg").textContent = "";
+  }
+  
   function getTotals() {
     let sumNew = 0;
     let sumOld = 0;
