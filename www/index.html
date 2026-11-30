@@ -1452,24 +1452,96 @@
   });
 
   // النسخ الاحتياطي في مسار مضمّن والتحقق الحقيقي من النجاح
-  function buildBackupContent(format) {
+    function buildBackupContent(format) {
     const t = getTotals();
+    const rate = Number(state.rateUsdToNew) || 0;
+
     if (format === "txt") {
       const lines = [
-        "Chad A. V. S - نسخة احتياطية",
-        "التاريخ: " + nowStamp(),
-        "سعر الصرف ($ = ل.س جديدة): " + (state.rateUsdToNew || 0),
-        "الرصيد الكلي ل.س جديدة: " + t.totalNewEq,
-        "الرصيد الكلي ل.س قديمة: " + t.totalOldEq,
-        "الرصيد الكلي دولار $: " + t.totalUsdEq,
-        "--- الأصناف ---",
-        ...state.categories.map(c => `${c.name} | جديدة: ${c.balanceNew || 0} | قديمة: ${c.balanceOld || 0} | دولار: ${c.balanceUsd || 0}`),
-        "--- المصروفات ---",
-               ...state.expenses.map(x => `${prioLabel(x.priority)} | ${x.categoryName} | ${x.amount} ${currLabel(x.currency)} | ${x.note || ""} | ${x.date}`)
+        "Chad A. V. S",
+        "Date: " + nowStamp(),
+        "USD_TO_NEW_RATE: " + rate,
+        "TOTAL_NEW: " + Number(t.totalNewEq || 0),
+        "TOTAL_OLD: " + Number(t.totalOldEq || 0),
+        "TOTAL_USD: " + Number(t.totalUsdEq || 0),
+        "CATEGORIES:",
+        ...state.categories.map((c, idx) =>
+          `${idx + 1} | ${c.name} | NEW=${Number(c.balanceNew || 0)} | OLD=${Number(c.balanceOld || 0)} | USD=${Number(c.balanceUsd || 0)}`
+        ),
+        "EXPENSES_DETAILED:",
+        ...state.expenses.map((x, idx) => {
+          const amt = Number(x.amount || 0);
+          const suppAmt = Number(x.supplementAmount || 0);
+          const mainAmt = Math.max(0, amt - suppAmt);
+          return [
+            idx + 1,
+            prioLabel(x.priority),
+            x.categoryName,
+            "MAIN_AMOUNT=" + mainAmt,
+            "SUPP_CAT=" + (x.supplementCategoryName || "NONE"),
+            "SUPP_AMOUNT=" + suppAmt,
+            "TOTAL_AMOUNT=" + amt,
+            "CURRENCY=" + (x.currency || "new"),
+            "NOTE=" + (x.note || ""),
+            "DATE=" + (x.date || "")
+          ].join(" | ");
+        })
       ];
       return lines.join("\n");
     } else {
       const rows = [
+        [
+          "السجل",
+          "الرقم",
+          "الأولوية",
+          "الصنف الأساسي",
+          "مبلغ الصنف الأساسي",
+          "الصنف المكمّل",
+          "مبلغ الصنف المكمّل",
+          "المبلغ الإجمالي",
+          "العملة",
+          "سعر الصرف",
+          "البيان",
+          "التاريخ"
+        ],
+        ...state.categories.map((c, idx) => [
+          "رصيد صنف",
+          idx + 1,
+          "",
+          c.name,
+          Number(c.balanceNew || 0),
+          Number(c.balanceOld || 0),
+          Number(c.balanceUsd || 0),
+          "",
+          "NEW / OLD / USD",
+          rate,
+          "الأرصدة المتبقية (جديدة / قديمة / دولار)",
+          nowStamp()
+        ]),
+        ...state.expenses.map((x, idx) => {
+          const amt = Number(x.amount || 0);
+          const suppAmt = Number(x.supplementAmount || 0);
+          const mainAmt = Math.max(0, amt - suppAmt);
+          return [
+            "مصروف",
+            idx + 1,
+            prioLabel(x.priority),
+            x.categoryName,
+            mainAmt,
+            x.supplementCategoryName || "",
+            suppAmt,
+            amt,
+            x.currency || "new",
+            rate,
+            x.note || "",
+            x.date || ""
+          ];
+        })
+      ];
+      return "\uFEFF" + rows.map(r => r.map(cell => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    }
+  }
+
         ["النوع", "الاسم/البيان", "الأولوية/العملة", "المبلغ", "التاريخ"],
         ...state.categories.map(c => ["صنف", c.name, "ل.س جديدة / قديمة / دولار", `${c.balanceNew || 0} / ${c.balanceOld || 0} / ${c.balanceUsd || 0}`, nowStamp()]),
         ...state.deposits.map(d => ["إيداع", `${d.categoryName} - ${d.note || ""}`, currLabel(d.currency), d.amount, d.date]),
