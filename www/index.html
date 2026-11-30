@@ -1134,6 +1134,281 @@
     document.getElementById("supplementBox").style.display = "none";
     document.getElementById("supplementMsg").textContent = "";
   }
+    // الآلة الحاسبة
+  let calcExpr = "";
+  let calcLastVal = 0;
+
+  function updateCalcView() {
+    document.getElementById("calcExpr").textContent = calcExpr;
+    if (!calcExpr) {
+      document.getElementById("calcRes").textContent = "0";
+      calcLastVal = 0;
+      return;
+    }
+    try {
+      const safe = calcExpr.replace(/[^0-9+\-*/.%()]/g, "");
+      const res = Function(`"use strict"; return (${safe})`)();
+      if (typeof res === "number" && Number.isFinite(res)) {
+        calcLastVal = res;
+        document.getElementById("calcRes").textContent = fmtNum(res);
+      }
+    } catch (_) {}
+  }
+
+  document.getElementById("calcKeys").addEventListener("click", e => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    if (k === "C") {
+      calcExpr = "";
+      updateCalcView();
+    } else if (k === "DEL") {
+      calcExpr = calcExpr.slice(0, -1);
+      updateCalcView();
+    } else if (k === "=") {
+      updateCalcView();
+      if (Number.isFinite(calcLastVal)) {
+        calcExpr = String(calcLastVal);
+        document.getElementById("calcExpr").textContent = "";
+        document.getElementById("calcRes").textContent = fmtNum(calcLastVal);
+      }
+    } else {
+      calcExpr += k;
+      updateCalcView();
+    }
+  });
+
+  document.getElementById("applyCalcRate").addEventListener("click", () => {
+    document.getElementById("rateInput").value = calcLastVal || 0;
+    closeModal("calcModal");
+    showToast("تم ترحيل الناتج إلى سعر الصرف");
+  });
+
+  document.getElementById("applyCalcDep").addEventListener("click", () => {
+    document.getElementById("depAmountInput").value = calcLastVal || 0;
+    closeModal("calcModal");
+    openModal("vaultModal");
+    showToast("تم ترحيل الناتج إلى مبلغ الإيداع");
+  });
+
+  document.getElementById("applyCalcExp").addEventListener("click", () => {
+    document.getElementById("expAmountInput").value = calcLastVal || 0;
+    closeModal("calcModal");
+    refreshSelects();
+    renderExpensesAll();
+    openModal("expModal");
+    showToast("تم ترحيل الناتج إلى مبلغ المصروف");
+  });
+
+  // النسخ الاحتياطي في مسار مضمّن والتحقق الحقيقي من النجاح (أرقام صافية + لائحة مصروفات مفصلة)
+  function buildBackupContent(format) {
+    const t = getTotals();
+    const rate = Number(state.rateUsdToNew) || 0;
+    const totalNew = Number(t.totalNewEq || 0);
+    const totalOld = Number(t.totalOldEq || 0);
+    const totalUsd = Number(t.totalUsdEq || 0);
+
+    if (format === "txt") {
+      const lines = [
+        "Chad A. V. S",
+        "Date: " + nowStamp(),
+        "USD_TO_NEW_RATE: " + rate,
+        "TOTAL_NEW: " + totalNew,
+        "TOTAL_OLD: " + totalOld,
+        "TOTAL_USD: " + totalUsd,
+        "CATEGORIES_REMAINING:",
+        ...state.categories.map((c, idx) =>
+          `${idx + 1} | ${c.name} | NEW=${Number(c.balanceNew || 0)} | OLD=${Number(c.balanceOld || 0)} | USD=${Number(c.balanceUsd || 0)}`
+        ),
+        "EXPENSES_DETAILED:",
+        ...state.expenses.map((x, idx) => {
+          const amt = Number(x.amount || 0);
+          const suppAmt = Number(x.supplementAmount || 0);
+          const mainAmt = Math.max(0, amt - suppAmt);
+          return [
+            idx + 1,
+            prioLabel(x.priority),
+            x.categoryName,
+            "MAIN=" + mainAmt,
+            "SUPP_CAT=" + (x.supplementCategoryName || "-"),
+            "SUPP=" + suppAmt,
+            "TOTAL=" + amt,
+            "CURR=" + (x.currency || "new"),
+            "NOTE=" + (x.note || ""),
+            "DATE=" + (x.date || "")
+          ].join(" | ");
+        })
+      ];
+      return lines.join("\n");
+    } else {
+      const rows = [
+        [
+          "النوع",
+          "الرقم",
+          "الأولوية",
+          "الصنف الأساسي",
+          "المتبقي / الأساسي",
+          "الصنف المكمّل / قديمة",
+          "المكمّل / دولار",
+          "قيمة المصروف / الرصيد",
+          "العملة",
+          "سعر الصرف",
+          "البيان",
+          "التاريخ"
+        ],
+        [
+          "إجمالي الخزنة",
+          1,
+          "",
+          "الرصيد الكلي",
+          totalNew,
+          totalOld,
+          totalUsd,
+          "",
+          "NEW / OLD / USD",
+          rate,
+          "",
+          nowStamp()
+        ],
+        ...state.categories.map((c, idx) => [
+          "رصيد صنف",
+          idx + 1,
+          "",
+          c.name,
+          Number(c.balanceNew || 0),
+          Number(c.balanceOld || 0),
+          Number(c.balanceUsd || 0),
+          "",
+          "NEW / OLD / USD",
+          rate,
+          "",
+          nowStamp()
+        ]),
+        ...state.expenses.map((x, idx) => {
+          const amt = Number(x.amount || 0);
+          const suppAmt = Number(x.supplementAmount || 0);
+          const mainAmt = Math.max(0, amt - suppAmt);
+          return [
+            "مصروف",
+            idx + 1,
+            prioLabel(x.priority),
+            x.categoryName,
+            mainAmt,
+            x.supplementCategoryName || "",
+            suppAmt,
+            amt,
+            x.currency || "new",
+            rate,
+            x.note || "",
+            x.date || ""
+          ];
+        })
+      ];
+      return "\uFEFF" + rows.map(r => r.map(cell => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    }
+  }
+
+  function getTargetBackupFileName(format, mode) {
+    const ext = format === "txt" ? "txt" : "csv";
+    if (mode === "dated") {
+      return `${FIXED_BACKUP_BASENAME}_${dateKey()}.${ext}`;
+    }
+    return `${FIXED_BACKUP_BASENAME}.${ext}`;
+  }
+
+  function updateBackupInfoText() {
+    const info = document.getElementById("backupLogInfo");
+    if (state.backupConfig.lastSavedAt) {
+      info.textContent = `آخر حفظ فعلي: ${state.backupConfig.lastSavedAt} — المسار: ${state.backupConfig.lastSavedPath}`;
+    } else {
+      info.textContent = `المسار المضمّن: ${FIXED_BACKUP_FOLDER}`;
+    }
+  }
+
+  async function writeBackupToEmbeddedPath(format, mode, isAuto) {
+    const fileName = getTargetBackupFileName(format, mode);
+    const relativePath = `${FIXED_BACKUP_FOLDER}/${fileName}`;
+    const content = buildBackupContent(format);
+
+    try {
+      const fsPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+      if (!fsPlugin) {
+        throw new Error("إضافة Filesystem غير متاحة في هذه البيئة؛ لم يتم إنشاء ملف فعلي");
+      }
+
+      const Directory = (window.Capacitor.Plugins.Directory) || { ExternalStorage: "EXTERNAL_STORAGE" };
+      const Encoding = (window.Capacitor.Plugins.Encoding) || { UTF8: "utf8" };
+
+      await fsPlugin.writeFile({
+        path: relativePath,
+        data: content,
+        directory: Directory.ExternalStorage,
+        encoding: Encoding.UTF8,
+        recursive: true
+      });
+
+      const checkRead = await fsPlugin.readFile({
+        path: relativePath,
+        directory: Directory.ExternalStorage,
+        encoding: Encoding.UTF8
+      });
+
+      if (!checkRead || typeof checkRead.data !== "string" || checkRead.data.length === 0) {
+        throw new Error("فشل التحقق من وجود محتوى داخل الملف بعد الإنشاء");
+      }
+
+      state.backupConfig.format = format;
+      state.backupConfig.mode = mode;
+      state.backupConfig.lastSavedAt = nowStamp();
+      state.backupConfig.lastSavedPath = relativePath;
+      if (isAuto) {
+        state.backupConfig.lastAutoDate = dateKey();
+      }
+      saveState();
+      updateBackupInfoText();
+      document.getElementById("backupStatusText").textContent = `آخر نسخة: ${state.backupConfig.lastSavedAt}`;
+      showToast(`تم إنشاء وحفظ النسخة فعلياً في: ${relativePath}`);
+      return true;
+    } catch (err) {
+      console.error("Backup error:", err);
+      const msg = "لم يتم إنشاء ملف النسخة: " + (err && err.message ? err.message : "خطأ غير معروف");
+      document.getElementById("backupLogInfo").textContent = msg;
+      showToast(msg);
+      return false;
+    }
+  }
+
+  document.getElementById("saveBackupNowBtn").addEventListener("click", async () => {
+    const format = document.getElementById("backupFormatSelect").value;
+    const mode = document.getElementById("backupReplaceSelect").value;
+    await writeBackupToEmbeddedPath(format, mode, false);
+  });
+
+  function checkAutoBackupSchedule() {
+    const now = new Date();
+    const today = dateKey();
+    if (now.getHours() === 1 && now.getMinutes() === 0 && state.backupConfig.lastAutoDate !== today) {
+      writeBackupToEmbeddedPath(
+        state.backupConfig.format || "csv",
+        state.backupConfig.mode || "replace",
+        true
+      );
+    }
+  }
+
+  loadState();
+  renderTotals();
+  refreshSelects();
+  renderVaultCategories();
+  renderExpensesAll();
+  updateBackupInfoText();
+  if (state.backupConfig.lastSavedAt) {
+    document.getElementById("backupStatusText").textContent = `آخر نسخة: ${state.backupConfig.lastSavedAt}`;
+  }
+  setInterval(checkAutoBackupSchedule, 30000);
+})();
+</script>
+</body>
+</html>
   
   function getTotals() {
     let sumNew = 0;
