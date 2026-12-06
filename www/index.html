@@ -576,6 +576,7 @@
             <button class="btn-sm btn-bad" data-del-exp="${exp.id}">حذف</button>
           </div>
         </div>
+      
         <div class="muted">
           الصنف: <strong>${escapeHtml(exp.categoryName)}</strong>
           ${exp.supplementCategoryName ? ` + مُكمِّل: <strong>${escapeHtml(exp.supplementCategoryName)}</strong>` : ""}
@@ -585,5 +586,291 @@
       </div>
     `).join("");
   }
-                                                          
+       function hideSupplementBox() {
+    pendingSupplement = null;
+    document.getElementById("supplementBox").style.display = "none";
+  }
+
+  function openSupplementBox(mainCat, curr, totalAmount, mainAvailable, note, priority) {
+    const shortfall = curr === "usd" ? roundUsd(Math.max(0, totalAmount - mainAvailable)) : Math.max(0, totalAmount - mainAvailable);
+    const otherCats = state.categories.filter(c => {
+      if (c.id === mainCat.id) return false;
+      const bal = getCategoryBalanceInCurr(c, curr);
+      return !Number.isNaN(bal) && bal + 1e-5 >= shortfall;
+    });
+
+    const box = document.getElementById("supplementBox");
+    if (!otherCats.length) {
+      pendingSupplement = null;
+      box.style.display = "none";
+      showToast(`رصيد "${mainCat.name}" غير كافٍ، ولا يوجد صنف آخر يغطي المتبقي (${fmtCurr(shortfall, curr)} ${currLabel(curr)}).`);
+      return;
+    }
+
+    pendingSupplement = { mainCatId: mainCat.id, mainCatName: mainCat.name, curr, totalAmount, mainTake: mainAvailable, shortfall, note, priority };
+    document.getElementById("supplementMsg").textContent =
+      `المتاح في "${mainCat.name}": ${fmtCurr(mainAvailable, curr)} | المطلوب إكماله: ${fmtCurr(shortfall, curr)} ${currLabel(curr)}`;
+    document.getElementById("suppCatSelect").innerHTML = otherCats.map(c =>
+      `<option value="${c.id}">${escapeHtml(c.name)} (المتاح: ${fmtCurr(getCategoryBalanceInCurr(c, curr), curr)} ${currLabel(curr)})</option>`
+    ).join("");
+    box.style.display = "block";
+  }
+
+  function syncDebtScopeVisibility() {
+    const scope = document.getElementById("debtScopeSelect").value;
+    document.getElementById("debtCatGroup").style.display = scope === "category" ? "block" : "none";
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (!el.classList.contains("open")) {
+      el.classList.add("open");
+      try { history.pushState({ modal: id }, ""); } catch (_) {}
+    }
+  }
+
+  function closeModal(id, fromPop) {
+    const el = document.getElementById(id);
+    if (el && el.classList.contains("open")) {
+      el.classList.remove("open");
+      if (!fromPop && history.state && history.state.modal === id) {
+        try { history.back(); } catch (_) {}
+      }
+    }
+  }
+
+  function getTopOpenModal() {
+    const modals = Array.from(document.querySelectorAll(".modal.open"));
+    return modals.length ? modals[modals.length - 1] : null;
+  }
+
+  function requestSafeExit() {
+    if (confirm("هل تريد الخروج من التطبيق؟")) {
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+        window.Capacitor.Plugins.App.exitApp();
+      } else {
+        window.close();
+        showToast("تم تأكيد الخروج");
+      }
+    }
+  }
+
+  try { history.replaceState({ root: true }, ""); } catch (_) {}
+  window.addEventListener("popstate", () => {
+    const openM = getTopOpenModal();
+    if (openM) {
+      openM.classList.remove("open");
+      try { history.pushState({ root: true }, ""); } catch (_) {}
+      return;
+    }
+    if (confirm("هل تريد الخروج من التطبيق؟")) {
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+        window.Capacitor.Plugins.App.exitApp();
+      }
+    } else {
+      try { history.pushState({ root: true }, ""); } catch (_) {}
+    }
+  });
+
+  window.addEventListener("beforeunload", e => { e.preventDefault(); e.returnValue = ""; });
+
+  document.getElementById("exitAppBtn").addEventListener("click", requestSafeExit);
+  document.querySelectorAll("[data-close]").forEach(btn => {
+    btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close")));
+  });
+
+  document.getElementById("openVaultBtn").addEventListener("click", () => { refreshSelects(); renderVaultCategories(); openModal("vaultModal"); });
+  document.getElementById("openExpBtn").addEventListener("click", () => { refreshSelects(); hideSupplementBox(); renderExpensesAll(); openModal("expModal"); });
+  document.getElementById("openDebtsBtn").addEventListener("click", () => { refreshSelects(); syncDebtScopeVisibility(); openModal("debtsModal"); });
+  document.getElementById("openDebtLogBtn").addEventListener("click", () => { renderDebtLog(); openModal("debtLogModal"); });
+  document.getElementById("openDepLogBtn").addEventListener("click", () => { renderDepositLog(); openModal("depLogModal"); });
+  document.getElementById("openExpLogBtn").addEventListener("click", () => { renderExpenseLog(); openModal("expLogModal"); });
+  document.getElementById("openCalcBtn").addEventListener("click", () => openModal("calcModal"));
+  document.getElementById("debtScopeSelect").addEventListener("change", syncDebtScopeVisibility);
+
+  document.getElementById("saveRateBtn").addEventListener("click", () => {
+    const val = Number(document.getElementById("rateInput").value);
+    if (!Number.isFinite(val) || val < 0) { showToast("أدخل سعر صرف صحيحاً"); return; }
+    state.rateUsdToNew = val;
+    saveState(); renderMainVault(); renderVaultCategories(); showToast("تم حفظ سعر الصرف");
+  });
+
+  document.getElementById("addCatBtn").addEventListener("click", () => {
+    const nameInp = document.getElementById("newCatName");
+    const prInp = document.getElementById("newCatProfitPerUnit");
+    const name = nameInp.value.trim();
+    const profitPerTenNew = Number(prInp.value) || 0;
+    if (!name) { showToast("اكتب اسم الصنف"); return; }
+    if (!Number.isFinite(profitPerTenNew) || profitPerTenNew < 0) { showToast("قيمة الربح غير صحيحة"); return; }
+
+    state.categories.push(normalizeCategory({
+      id: "cat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      name, balanceNew: 0, balanceUsd: 0, profitPerTenNew, originalProfitNew: 0
+    }));
+    nameInp.value = ""; prInp.value = "";
+    saveState(); refreshSelects(); renderVaultCategories(); renderMainVault(); showToast("تمت إضافة الصنف");
+  });
+
+  document.getElementById("addDepBtn").addEventListener("click", () => {
+    const cat = state.categories.find(c => c.id === document.getElementById("depCatSelect").value);
+    const curr = document.getElementById("depCurrSelect").value === "usd" ? "usd" : "new";
+    const rawAmt = Number(document.getElementById("depAmountInput").value);
+    const amount = curr === "usd" ? roundUsd(rawAmt) : rawAmt;
+    const note = document.getElementById("depNoteInput").value.trim();
+    if (!cat) { showToast("اختر صنفاً"); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { showToast("أدخل مبلغاً أكبر من صفر"); return; }
+
+    const sp = applyDepositToCategory(cat, amount, curr);
+    if (!sp) { showToast("أدخل سعر صرف الدولار أولاً"); return; }
+
+    state.deposits.push({
+      id: "dep_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      categoryId: cat.id, categoryName: cat.name, currency: curr,
+      amount, netVaultAmount: sp.netVaultAmount,
+      originalProfitNew: sp.originalProfitNew, netProfitNew: sp.netProfitNew, savingsNew: sp.savingsNew,
+      note, date: nowStamp()
+    });
+    document.getElementById("depAmountInput").value = "";
+    document.getElementById("depNoteInput").value = "";
+    saveState(); renderVaultCategories(); renderMainVault();
+    showToast(`مضاف للحصالة: ${fmtCurr(sp.netVaultAmount, curr)} | الربح: ${fmtNew(sp.netProfitNew)} | التوفير: ${fmtNew(sp.savingsNew)}`);
+  });
+
+  document.getElementById("submitDebtBtn").addEventListener("click", () => {
+    const direction = document.getElementById("debtDirSelect").value === "owe" ? "owe" : "mine";
+    const scope = document.getElementById("debtScopeSelect").value === "general" ? "general" : "category";
+    const person = document.getElementById("debtPersonInput").value.trim() || "غير محدد";
+    const curr = document.getElementById("debtCurrSelect").value === "usd" ? "usd" : "new";
+    const rawAmt = Number(document.getElementById("debtAmountInput").value);
+    const amount = curr === "usd" ? roundUsd(rawAmt) : rawAmt;
+    const note = document.getElementById("debtNoteInput").value.trim();
+    if (!Number.isFinite(amount) || amount <= 0) { showToast("أدخل مبلغ دين صحيحاً"); return; }
+
+    let catId = "", catName = "مبلغ خاص (الحصالة العامة)";
+    if (scope === "category") {
+      const cat = state.categories.find(c => c.id === document.getElementById("debtCatSelect").value);
+      if (!cat) { showToast("اختر صنفاً أو اختر مبلغاً خاصاً"); return; }
+      catId = cat.id;
+      catName = cat.name;
+    }
+
+    state.debts.push(normalizeDebt({
+      direction, scope, person, categoryId: catId, categoryName: catName,
+      currency: curr, amount, remainingAmount: amount, note, date: nowStamp()
+    }));
+    document.getElementById("debtAmountInput").value = "";
+    document.getElementById("debtNoteInput").value = "";
+    saveState(); showToast("تم حفظ الدين");
+  });
+
+  function openSettleDebtModal(debtId) {
+    const d = state.debts.find(x => x.id === debtId);
+    if (!d) return;
+    const rem = Math.max(0, Number(d.remainingAmount) || 0);
+    if (rem <= 1e-5) { showToast("الدين مسدد بالكامل"); return; }
+
+    const isMine = d.direction === "mine";
+    const isGeneral = d.scope === "general";
+    const cat = !isGeneral ? (state.categories.find(c => c.id === d.categoryId) || state.categories[0]) : null;
+    const defaultRate = Number(state.rateUsdToNew) || 0;
+
+    document.getElementById("settleDebtTitle").textContent = `${isMine ? "قبض دفعة (لي)" : "دفع دفعة (عليي)"} — ${d.person}`;
+    document.getElementById("settleDebtBody").innerHTML = `
+      <div class="card">
+        <div>المتبقي من الدين: <strong>${fmtCurr(rem, d.currency)} ${currLabel(d.currency)}</strong></div>
+        <div class="muted">${isGeneral ? "مبلغ خاص: يُسوّى مع الحصالة العامة دون إدخاله في صندوق التوفير." : `صنف: ${escapeHtml(cat ? cat.name : d.categoryName)}`}</div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>عملة الدفعة</label>
+          <select id="payCurrSelect">
+            <option value="new" ${d.currency === "new" ? "selected" : ""}>ل.س جديدة</option>
+            <option value="usd" ${d.currency === "usd" ? "selected" : ""}>دولار $</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>سعر الصرف وقت الدفعة (1$ = ل.س جديدة)</label>
+          <input type="number" step="any" id="payRateInput" value="${defaultRate || ""}" placeholder="156">
+        </div>
+      </div>
+      <div class="field">
+        <label>قيمة الدفعة (لا تتجاوز المتبقي من الدين)</label>
+        <input type="number" step="any" id="payAmtInput" value="${d.currency === "usd" ? roundUsd(rem) : rem}">
+      </div>
+      <div class="muted" id="payPreviewText" style="margin-bottom:8px;"></div>
+      <button class="btn-ok" id="confirmPayDebtBtn" style="width:100%;">تأكيد الدفعة</button>
+    `;
+    openModal("settleDebtModal");
+
+    const updatePayPreview = () => {
+      const payCurr = document.getElementById("payCurrSelect").value === "usd" ? "usd" : "new";
+      const opRate = Number(document.getElementById("payRateInput").value) || 0;
+      const payVal = Number(document.getElementById("payAmtInput").value) || 0;
+      const inDebtCurr = convertAmount(payVal, payCurr, d.currency, opRate);
+      const pv = document.getElementById("payPreviewText");
+      if (Number.isNaN(inDebtCurr)) { pv.textContent = "أدخل سعر الصرف لتحويل العملة."; return; }
+      const nextRem = Math.max(0, rem - inDebtCurr);
+      const remUsd = opRate > 0 ? roundUsd(convertAmount(nextRem, d.currency, "usd", opRate)) : (d.currency === "usd" ? roundUsd(nextRem) : 0);
+      pv.textContent = `يعادل من الدين: ${fmtCurr(inDebtCurr, d.currency)} | المتبقي بعد الدفعة: ${fmtCurr(nextRem, d.currency)} ${currLabel(d.currency)}${opRate > 0 ? ` (${fmtUsd(remUsd)} $)` : ""}`;
+    };
+
+    document.getElementById("payCurrSelect").addEventListener("change", updatePayPreview);
+    document.getElementById("payRateInput").addEventListener("input", updatePayPreview);
+    document.getElementById("payAmtInput").addEventListener("input", updatePayPreview);
+    updatePayPreview();
+
+    document.getElementById("confirmPayDebtBtn").onclick = () => {
+      const payCurr = document.getElementById("payCurrSelect").value === "usd" ? "usd" : "new";
+      const opRate = Number(document.getElementById("payRateInput").value) || 0;
+      const rawPay = Number(document.getElementById("payAmtInput").value);
+      const pay = payCurr === "usd" ? roundUsd(rawPay) : rawPay;
+      if (!Number.isFinite(pay) || pay <= 0) { showToast("أدخل دفعة صحيحة"); return; }
+
+      const inDebtCurr = convertAmount(pay, payCurr, d.currency, opRate);
+      if (Number.isNaN(inDebtCurr)) { showToast("أدخل سعر الصرف أولاً"); return; }
+      if (inDebtCurr > rem + 1e-4) { showToast("الدفعة أكبر من المتبقي من الدين"); return; }
+
+      const effectiveInDebt = Math.min(rem, inDebtCurr);
+      const effectiveInPayCurr = convertAmount(effectiveInDebt, d.currency, payCurr, opRate);
+      if (Number.isNaN(effectiveInPayCurr)) { showToast("أدخل سعر الصرف أولاً"); return; }
+
+      if (isMine) {
+        if (isGeneral) {
+          if (payCurr === "new") state.generalVaultNew = (Number(state.generalVaultNew) || 0) + effectiveInPayCurr;
+          else state.generalVaultUsd = roundUsd((Number(state.generalVaultUsd) || 0) + effectiveInPayCurr);
+        } else if (cat) {
+          const sp = applyDepositToCategory(cat, effectiveInPayCurr, payCurr, opRate);
+          if (!sp) { showToast("أدخل سعر الصرف لحساب الربح والتوفير"); return; }
+        }
+      } else {
+        if (isGeneral) {
+          const gNew = Number(state.generalVaultNew) || 0;
+          const gUsd = Number(state.generalVaultUsd) || 0;
+          const availGen = payCurr === "new" ? gNew + (opRate > 0 ? gUsd * opRate : 0) : gUsd + (opRate > 0 ? gNew / opRate : 0);
+          if (availGen + 1e-5 < effectiveInPayCurr) { showToast("رصيد الحصالة العامة غير كافٍ"); return; }
+          if (payCurr === "new") {
+            const takeN = Math.min(gNew, effectiveInPayCurr);
+            state.generalVaultNew = gNew - takeN;
+            const remN = effectiveInPayCurr - takeN;
+            if (remN > 1e-5) state.generalVaultUsd = Math.max(0, roundUsd(gUsd - remN / opRate));
+          } else {
+            const takeU = Math.min(gUsd, effectiveInPayCurr);
+            state.generalVaultUsd = roundUsd(gUsd - takeU);
+            const remU = roundUsd(effectiveInPayCurr - takeU);
+            if (remU > 1e-5) state.generalVaultNew = Math.max(0, gNew - remU * opRate);
+          }
+        } else if (cat) {
+          if (!deductFromCategory(cat, effectiveInPayCurr, payCurr, opRate)) {
+            showToast("رصيد الصنف غير كافٍ لدفع هذه الدفعة"); return;
+          }
+        }
+      }
+
+      const nextRem = Math.max(0, rem - effectiveInDebt);
+      d.remainingAmount = d.currency === "usd" ? roundUsd(nextRem) : nextRem;
+      saveState(); renderMainVault(); renderVaultCategories(); renderDebtLog(); closeModal("settleDebtModal");
+      showToast("تم تسجيل الدفعة وتحديث الأرصدة");
+    };
+  }
+                                                               
   
