@@ -532,6 +532,7 @@
             <label for="suppCatSelect">اختر صنفاً آخر لتغطية المتبقي</label>
             <select id="suppCatSelect"></select>
           </div>
+      
           <button class="btn-warning" id="confirmSuppBtn" style="width:100%;">تأكيد السحب مع الصنف المُكمِّل</button>
         </div>
 
@@ -541,4 +542,178 @@
       <div id="expSectionsList"></div>
     </div>
               </div>
+    <!-- نافذة تسجيل الديون (لي / عليي) -->
+  <div class="modal" id="debtsModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title">تسجيل دين (لي أو عليي)</h3>
+        <button class="btn-sm btn-danger" data-close="debtsModal">رجوع</button>
+      </div>
+
+      <div class="section-box" style="margin-top:0;">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="debtDirSelect">نوع الدين</label>
+            <select id="debtDirSelect">
+              <option value="mine">دين لي (دائن — ربح معلّق لحين القبض)</option>
+              <option value="owe">دين عليي (مدين — لا يُخصم إلا عند الدفع)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="debtPersonInput">اسم الشخص / الجهة</label>
+            <input type="text" id="debtPersonInput" placeholder="مثال: أبو أحمد" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="debtCurrSelect">العملة</label>
+            <select id="debtCurrSelect">
+              <option value="new">ل.س جديدة</option>
+              <option value="old">ل.س قديمة</option>
+              <option value="usd">دولار $</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="debtAmountInput">المبلغ الكلي للدين</label>
+            <input type="number" id="debtAmountInput" step="any" min="0" placeholder="0" />
+          </div>
+        </div>
+
+        <!-- خيارات دين لي فقط -->
+        <div id="debtMineBox" style="margin-bottom:10px;">
+          <div class="form-row" style="margin-bottom:0;">
+            <div class="form-group">
+              <label for="debtMineTargetSelect">تحويل المبلغ إلى</label>
+              <select id="debtMineTargetSelect">
+                <option value="vault">الحصالة (توزيع أو عام)</option>
+                <option value="category">صنف محدد</option>
+              </select>
+            </div>
+            <div class="form-group" id="debtMineCatGroup" style="display:none;">
+              <label for="debtMineCatSelect">اختر الصنف</label>
+              <select id="debtMineCatSelect"></select>
+            </div>
+          </div>
+          <div style="font-size:0.8rem;color:#fde68a;margin-top:6px;">
+            ملاحظة: يُعامل كإيداع (يُحسم الربح والتوفير ليبقى الصافي بالحصالة)، ويبقى الربح والتوفير معلّقاً حتى قبض الدين.
+          </div>
+        </div>
+
+        <!-- تنبيه دين عليي -->
+        <div id="debtOweInfoBox" style="display:none;font-size:0.82rem;color:#7dd3fc;margin-bottom:10px;background:rgba(56,189,248,0.1);padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+          لا يلزم تحديد صنف الآن؛ عند سداد هذا الدين (جزئياً أو كلياً) من سجل الديون ستختار عملة الدفع وسعر الصرف والسحب من صنف واحد أو تقسيم الدفع على الأصناف.
+        </div>
+
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="debtNoteInput">البيان (اختياري)</label>
+          <input type="text" id="debtNoteInput" placeholder="تفاصيل الدين" />
+        </div>
+
+        <button class="btn-primary" id="submitDebtBtn" style="width:100%;">حفظ الدين</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة سجل الديون والسداد/القبض -->
+  <div class="modal" id="debtLogModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title">سجل الديون (المتبقي والقبض والسداد)</h3>
+        <button class="btn-sm btn-danger" data-close="debtLogModal">رجوع</button>
+      </div>
+      <div class="list-box" id="debtLogList"></div>
+    </div>
+  </div>
+
+  <!-- نافذة قبض دين لي أو سداد دين عليي -->
+  <div class="modal" id="settleDebtModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title" id="settleDebtTitle">تسوية دين</h3>
+        <button class="btn-sm btn-danger" data-close="settleDebtModal">رجوع</button>
+      </div>
+      <div id="settleDebtBody"></div>
+    </div>
+  </div>
+
+  <!-- نافذة سجل الإيداعات -->
+  <div class="modal" id="depLogModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title">سجل الإيداعات</h3>
+        <button class="btn-sm btn-danger" data-close="depLogModal">رجوع</button>
+      </div>
+      <div class="list-box" id="depLogList"></div>
+    </div>
+  </div>
+
+  <!-- نافذة سجل السحوبات -->
+  <div class="modal" id="expLogModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title">سجل السحوبات</h3>
+        <button class="btn-sm btn-danger" data-close="expLogModal">رجوع</button>
+      </div>
+      <div class="list-box" id="expLogList"></div>
+    </div>
+  </div>
+
+  <!-- نافذة الآلة الحاسبة -->
+  <div class="modal" id="calcModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title">الآلة الحاسبة</h3>
+        <button class="btn-sm btn-danger" data-close="calcModal">رجوع</button>
+      </div>
+      <div class="calc-screen">
+        <div class="calc-expr" id="calcExpr"></div>
+        <div class="calc-res" id="calcRes">0</div>
+      </div>
+      <div class="calc-keys" id="calcKeys">
+        <button data-k="C" class="btn-danger">C</button>
+        <button data-k="DEL">⌫</button>
+        <button data-k="%">%</button>
+        <button data-k="/" class="btn-primary">÷</button>
+
+        <button data-k="7">7</button>
+        <button data-k="8">8</button>
+        <button data-k="9">9</button>
+        <button data-k="*" class="btn-primary">×</button>
+
+        <button data-k="4">4</button>
+        <button data-k="5">5</button>
+        <button data-k="6">6</button>
+        <button data-k="-" class="btn-primary">-</button>
+
+        <button data-k="1">1</button>
+        <button data-k="2">2</button>
+        <button data-k="3">3</button>
+        <button data-k="+" class="btn-primary">+</button>
+
+        <button data-k="0">0</button>
+        <button data-k="00">00</button>
+        <button data-k=".">.</button>
+        <button data-k="=" class="btn-success">=</button>
+      </div>
+      <div class="form-row" style="margin-bottom:0;">
+        <button class="btn-primary" id="applyCalcRate">ترحيل لسعر الصرف</button>
+        <button class="btn-success" id="applyCalcDep">ترحيل للإيداع</button>
+      </div>
+      <button class="btn-warning" id="applyCalcExp" style="width:100%;margin-top:8px;">ترحيل للمصروفات</button>
+    </div>
+  </div>
+
+  <!-- نافذة تعديل السجل -->
+  <div class="modal" id="editModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title" id="editModalTitle">تعديل</h3>
+        <button class="btn-sm btn-danger" data-close="editModal">رجوع</button>
+      </div>
+      <div id="editModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
   
