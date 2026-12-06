@@ -396,6 +396,7 @@
     return { totalVaultNew, totalVaultUsd, totalNetProfitNew, totalSavingsNew };
   }
 
+      
   function renderMainVault() {
     const t = getTotals();
     document.getElementById("vaultSummaryMain").textContent =
@@ -406,4 +407,183 @@
       `التوفير: ${fmtNew(t.totalSavingsNew)} ل.س جديدة`;
     document.getElementById("rateInput").value = state.rateUsdToNew || "";
   }
+        function refreshSelects() {
+    const opts = state.categories.length
+      ? state.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("")
+      : `<option value="">لا توجد أصناف بعد</option>`;
+    document.getElementById("depCatSelect").innerHTML = opts;
+    document.getElementById("expCatSelect").innerHTML = opts;
+    document.getElementById("debtCatSelect").innerHTML = opts;
+  }
+
+  function renderVaultCategories() {
+    const box = document.getElementById("vaultCategoriesList");
+    if (!state.categories.length) {
+      box.innerHTML = `<div class="card muted">لا توجد أصناف بعد.</div>`;
+      return;
+    }
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    box.innerHTML = state.categories.map(cat => {
+      const bNew = Number(cat.balanceNew) || 0;
+      const bUsd = Number(cat.balanceUsd) || 0;
+      const bNewEq = bNew + (rate > 0 ? bUsd * rate : 0);
+      const bUsdEq = rate > 0 ? roundUsd(bNewEq / rate) : roundUsd(bUsd);
+
+      const origP = Number(cat.originalProfitNew) || 0;
+      const savP = origP / SAVINGS_DIVISOR;
+      const netP = origP - savP;
+
+      return `
+        <div class="card">
+          <div class="card-top">
+            <strong>${escapeHtml(cat.name)}</strong>
+            <div>
+              <button class="btn-sm" data-edit-cat="${cat.id}">تعديل</button>
+              <button class="btn-sm btn-bad" data-del-cat="${cat.id}">حذف</button>
+            </div>
+          </div>
+          <div style="margin-bottom:4px;">
+            رصيد الصنف: <strong>${fmtNew(bNewEq)} ل.س جديدة</strong> | <strong>${fmtUsd(bUsdEq)} $</strong>
+          </div>
+          <div class="muted">
+            الربح: <strong>${fmtNew(netP)}</strong> | التوفير: <strong>${fmtNew(savP)}</strong> | ربح/10 جديدة: <strong>${fmtNew(cat.profitPerTenNew)}</strong>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderExpensesAll() {
+    const box = document.getElementById("expSectionsList");
+    const groups = [
+      { key: "necessities", label: "الضروريات" },
+      { key: "normal", label: "عادية" },
+      { key: "luxuries", label: "كماليات" }
+    ];
+
+    if (!state.expenses.length) {
+      box.innerHTML = `<div class="card muted">لا توجد مصروفات مسجلة.</div>`;
+      return;
+    }
+
+    box.innerHTML = groups.map(g => {
+      const items = state.expenses.filter(e => e.priority === g.key);
+      const rows = items.length
+        ? items.map(exp => `
+            <div class="card">
+              <div class="card-top">
+                <strong>${fmtCurr(exp.amount, exp.currency)} ${currLabel(exp.currency)}</strong>
+                <div>
+                  <button class="btn-sm" data-edit-exp="${exp.id}">تعديل</button>
+                  <button class="btn-sm btn-bad" data-del-exp="${exp.id}">حذف</button>
+                </div>
+              </div>
+              <div class="muted">
+                الصنف: <strong>${escapeHtml(exp.categoryName)}</strong>
+                ${exp.supplementCategoryName ? ` + مُكمِّل: <strong>${escapeHtml(exp.supplementCategoryName)}</strong> (${fmtCurr(exp.supplementAmount, exp.currency)})` : ""}
+                ${exp.note ? ` — ${escapeHtml(exp.note)}` : ""}
+              </div>
+              <div class="muted">${escapeHtml(exp.date)}</div>
+            </div>
+          `).join("")
+        : `<div class="muted" style="padding:6px;">لا يوجد سحب في ${g.label}.</div>`;
+
+      return `<div class="panel"><div style="font-weight:bold;margin-bottom:6px;">${g.label} (${items.length})</div>${rows}</div>`;
+    }).join("");
+  }
+
+  function renderDebtLog() {
+    const box = document.getElementById("debtLogList");
+    if (!state.debts.length) {
+      box.innerHTML = `<div class="card muted">لا توجد ديون مسجلة.</div>`;
+      return;
+    }
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    box.innerHTML = state.debts.slice().reverse().map(d => {
+      const rem = Math.max(0, Number(d.remainingAmount) || 0);
+      const done = rem <= 1e-5;
+      const dirText = d.direction === "mine" ? "دين لي" : "دين عليي";
+      const scopeText = d.scope === "general" ? "مبلغ خاص (الحصالة العامة)" : `صنف: ${d.categoryName || "غير محدد"}`;
+
+      let remAlt = "";
+      if (!done && rate > 0) {
+        if (d.currency === "new") remAlt = ` (${fmtUsd(convertAmount(rem, "new", "usd", rate))} $)`;
+        else remAlt = ` (${fmtNew(convertAmount(rem, "usd", "new", rate))} ل.س جديدة)`;
+      }
+
+      return `
+        <div class="card">
+          <div class="card-top">
+            <strong>[${dirText}] ${escapeHtml(d.person)}</strong>
+            <div>
+              ${!done ? `<button class="btn-sm btn-ok" data-settle-debt="${d.id}">دفعة سداد</button>` : `<span class="muted">مسدد</span>`}
+              <button class="btn-sm" data-edit-debt="${d.id}">تعديل</button>
+              <button class="btn-sm btn-bad" data-del-debt="${d.id}">حذف</button>
+            </div>
+          </div>
+          <div>
+            الكلي: <strong>${fmtCurr(d.amount, d.currency)} ${currLabel(d.currency)}</strong>
+            — المتبقي: <strong>${fmtCurr(rem, d.currency)} ${currLabel(d.currency)}${remAlt}</strong>
+          </div>
+          <div class="muted">${escapeHtml(scopeText)}${d.note ? ` — ${escapeHtml(d.note)}` : ""}</div>
+          <div class="muted">${escapeHtml(d.date)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderDepositLog() {
+    const box = document.getElementById("depLogList");
+    if (!state.deposits.length) {
+      box.innerHTML = `<div class="card muted">لا توجد إيداعات مسجلة.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.deposits.slice().reverse().map(dep => `
+      <div class="card">
+        <div class="card-top">
+          <strong>${fmtCurr(dep.amount, dep.currency)} ${currLabel(dep.currency)}</strong>
+          <div>
+            <button class="btn-sm" data-edit-dep="${dep.id}">تعديل</button>
+            <button class="btn-sm btn-bad" data-del-dep="${dep.id}">حذف</button>
+          </div>
+        </div>
+        <div class="muted">
+          الصنف: <strong>${escapeHtml(dep.categoryName)}</strong> | مضاف للحصالة: <strong>${fmtCurr(dep.netVaultAmount, dep.currency)} ${currLabel(dep.currency)}</strong>
+          ${dep.note ? ` — ${escapeHtml(dep.note)}` : ""}
+        </div>
+        <div class="muted">الربح: ${fmtNew(dep.netProfitNew || 0)} | التوفير: ${fmtNew(dep.savingsNew || 0)}</div>
+        <div class="muted">${escapeHtml(dep.date)}</div>
+      </div>
+    `).join("");
+  }
+
+  function renderExpenseLog() {
+    const box = document.getElementById("expLogList");
+    if (!state.expenses.length) {
+      box.innerHTML = `<div class="card muted">لا توجد سحوبات مسجلة.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.expenses.slice().reverse().map(exp => `
+      <div class="card">
+        <div class="card-top">
+          <strong>[${prioLabel(exp.priority)}] ${fmtCurr(exp.amount, exp.currency)} ${currLabel(exp.currency)}</strong>
+          <div>
+            <button class="btn-sm" data-edit-exp="${exp.id}">تعديل</button>
+            <button class="btn-sm btn-bad" data-del-exp="${exp.id}">حذف</button>
+          </div>
+        </div>
+        <div class="muted">
+          الصنف: <strong>${escapeHtml(exp.categoryName)}</strong>
+          ${exp.supplementCategoryName ? ` + مُكمِّل: <strong>${escapeHtml(exp.supplementCategoryName)}</strong>` : ""}
+          ${exp.note ? ` — ${escapeHtml(exp.note)}` : ""}
+        </div>
+        <div class="muted">${escapeHtml(exp.date)}</div>
+      </div>
+    `).join("");
+  }
+                                                          
   
