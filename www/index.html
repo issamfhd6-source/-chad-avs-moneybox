@@ -78,4 +78,82 @@
     </div>
     <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;" />
   </div>
+    <!-- نافذة الحصالة والإيداع -->
+  <div class="modal" id="vaultModal">
+    <div class="box">
+      <div class="box-head">
+        <h3 class="box-title">الحصالة والإيداع</h3>
+        <button class="btn-sm btn-bad" data-close="vaultModal">رجوع</button>
+      </div>
+
+      <div class="panel">
+        <div class="row-2">
+          <div class="field">
+            <label for="newCatName">اسم الصنف الجديد</label>
+            <input type="text" id="newCatName" placeholder="مثال: فول، غاز، خضرة" />
+          </div>
+          <div class="field">
+            <label for="newCatProfitPerUnit">الربح لكل 10 ل.س جديدة</label>
+            <input type="number" id="newCatProfitPerUnit" step="any" min="0" placeholder="مثال: 3" />
+          </div>
+        </div>
+        <button class="btn-ok" id="addCatBtn" style="width:100%;">إضافة الصنف</button>
+      </div>
+
+      <div class="panel">
+        <div class="row-2">
+          <div class="field">
+            <label for="depCatSelect">الصنف</label>
+            <select id="depCatSelect"></select>
+          </div>
+          <div class="field">
+            <label for="depCurrSelect">العملة</label>
+            <select id="depCurrSelect">
+              <option value="new">ل.س جديدة</option>
+              <option value="usd">دولار $</option>
+            </select>
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="depAmountInput">المبلغ المودع</label>
+            <input type="number" id="depAmountInput" step="any" min="0" placeholder="0" />
+          </div>
+          <div class="field">
+            <label for="depNoteInput">البيان (اختياري)</label>
+            <input type="text" id="depNoteInput" placeholder="ملاحظة" />
+          </div>
+        </div>
+        <button class="btn-ok" id="addDepBtn" style="width:100%;">تأكيد الإيداع</button>
+      </div>
+
+      <div id="vaultCategoriesList"></div>
+    </div>
+  </div>
+
+  <!-- نافذة السحب والمصروفات -->
+  <div class="modal" id="expModal">
+    <div class="box">
+      <div class="box-head">
+        <h3 class="box-title">السحب والمصروفات</h3>
+        <button class="btn-sm btn-bad" data-close="expModal">رجوع</button>
+      </div>
+
+      <div class="panel">
+        <div class="row-2">
+          <div class="field">
+            <label for="expPrioSelect">الأولوية</label>
+            <select id="expPrioSelect">
+              <option value="necessities">الضروريات</option>
+              <option value="normal">عادية</option>
+              <option value="luxuries">كماليات</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="expCatSelect">الصنف الأساسي</label>
+            <select id="expCatSelect"></select>
+          </div>
+        </div>
+        <div class="row-2">
+          <div
   
