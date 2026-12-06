@@ -953,5 +953,270 @@
     }
     return rem <= 1e-5;
   }
+   function getTotals() {
+    let sumNew = 0, sumOld = 0, sumUsd = 0, realizedProfitNew = 0;
+    state.categories.forEach(cat => {
+      sumNew += Number(cat.balanceNew) || 0;
+      sumOld += Number(cat.balanceOld) || 0;
+      sumUsd += Number(cat.balanceUsd) || 0;
+      realizedProfitNew += Number(cat.realizedProfitNew) || 0;
+    });
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    const totalNewEq = sumNew + (sumOld / OLD_PER_NEW) + (rate > 0 ? sumUsd * rate : 0);
+    const totalOldEq = totalNewEq * OLD_PER_NEW;
+    const totalUsdEq = rate > 0 ? roundUsd(totalNewEq / rate) : roundUsd(sumUsd);
+
+    let pendingProfitNew = 0;
+    let remMineNew = 0;
+    let remOweNew = 0;
+
+    state.debts.forEach(d => {
+      const remAmt = Number(d.remainingAmount) || 0;
+      const remInNew = convertAmount(remAmt, d.currency || "new", "new");
+      if (d.direction === "mine") {
+        if (Number.isFinite(remInNew)) remMineNew += remInNew;
+        const unReleasedP = Math.max(0, (Number(d.profitNew) || 0) - (Number(d.releasedProfitNew) || 0));
+        pendingProfitNew += unReleasedP;
+      } else {
+        if (Number.isFinite(remInNew)) remOweNew += remInNew;
+      }
+    });
+
+    return {
+      totalNewEq,
+      totalOldEq,
+      totalUsdEq,
+      realizedProfitNew,
+      realizedSavingsNew: realizedProfitNew / SAVINGS_DIVISOR,
+      pendingProfitNew,
+      pendingSavingsNew: pendingProfitNew / SAVINGS_DIVISOR,
+      remMineNew,
+      remOweNew
+    };
+  }
+
+  function renderTotals() {
+    const t = getTotals();
+    const rate = Number(state.rateUsdToNew) || 0;
+    document.getElementById("totalNew").textContent = fmtNum(t.totalNewEq, "new");
+    document.getElementById("totalOld").textContent = fmtNum(t.totalOldEq, "old");
+    document.getElementById("totalUsd").textContent = fmtNum(t.totalUsdEq, "usd");
+
+    document.getElementById("totalProfitNew").textContent = fmtNum(t.realizedProfitNew, "new") + " ل.س جديدة";
+    document.getElementById("totalSavingsNew").textContent = fmtNum(t.realizedSavingsNew, "new") + " ل.س جديدة";
+    document.getElementById("pendingProfitLabel").textContent = `ربح معلّق (ديون غير مقبوضة): ${fmtNum(t.pendingProfitNew, "new")} ل.س جديدة`;
+    document.getElementById("pendingSavingsLabel").textContent = `توفير معلّق (ديون غير مقبوضة): ${fmtNum(t.pendingSavingsNew, "new")} ل.س جديدة`;
+
+    const mineUsdText = rate > 0 ? ` (${fmtNum(t.remMineNew / rate, "usd")} $)` : "";
+    const oweUsdText = rate > 0 ? ` (${fmtNum(t.remOweNew / rate, "usd")} $)` : "";
+    document.getElementById("remDebtsMine").textContent = fmtNum(t.remMineNew, "new") + " ل.س جديدة" + mineUsdText;
+    document.getElementById("remDebtsOwe").textContent = fmtNum(t.remOweNew, "new") + " ل.س جديدة" + oweUsdText;
+    document.getElementById("rateInput").value = state.rateUsdToNew || "";
+  }
+
+  function refreshSelects() {
+    const opts = state.categories.length
+      ? state.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("")
+      : `<option value="">لا توجد أصناف بعد</option>`;
+    document.getElementById("depCatSelect").innerHTML = opts;
+    document.getElementById("expCatSelect").innerHTML = opts;
+    document.getElementById("debtMineCatSelect").innerHTML = opts;
+  }
+
+  function renderVaultCategories() {
+    const box = document.getElementById("vaultCategoriesList");
+    if (!state.categories.length) {
+      box.innerHTML = `<div class="empty-msg">لا توجد أصناف مضافة في الحصالة بعد.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.categories.map(cat => {
+      const pVal = Number(cat.realizedProfitNew) || 0;
+      const sVal = pVal / SAVINGS_DIVISOR;
+      return `
+        <div class="item-card">
+          <div class="item-top">
+            <strong>${escapeHtml(cat.name)}</strong>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-primary btn-sm" data-edit-cat="${cat.id}">تعديل</button>
+              <button class="btn-danger btn-sm" data-del-cat="${cat.id}">حذف</button>
+            </div>
+          </div>
+          <div style="font-size:0.86rem;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap;">
+            <span>صافي الحصالة (جديدة): <strong style="color:#fff;">${fmtNum(cat.balanceNew, "new")}</strong></span>
+            <span>قديمة: <strong style="color:#fff;">${fmtNum(cat.balanceOld, "old")}</strong></span>
+            <span>دولار $: <strong style="color:#fff;">${fmtNum(cat.balanceUsd, "usd")}</strong></span>
+          </div>
+          <div style="font-size:0.82rem;color:#cbd5e1;display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+            <span>ربح/10 جديدة (=1000 قديمة): <strong style="color:#fcd34d;">${fmtNum(cat.profitPerTenNew, "new")}</strong></span>
+            <span>ربح الصنف: <strong style="color:#86efac;">${fmtNum(pVal, "new")}</strong></span>
+            <span>توفير الصنف (÷5): <strong style="color:#7dd3fc;">${fmtNum(sVal, "new")}</strong></span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderExpensesAll() {
+    const container = document.getElementById("expSectionsList");
+    const priorities = [
+      { key: "necessities", title: "الضروريات", badgeClass: "b-nec" },
+      { key: "normal", title: "عادية", badgeClass: "b-nor" },
+      { key: "luxuries", title: "كماليات", badgeClass: "b-lux" }
+    ];
+
+    if (!state.expenses.length) {
+      container.innerHTML = `<div class="empty-msg">لا توجد مصروفات مسجلة حتى الآن.</div>`;
+      return;
+    }
+
+    container.innerHTML = priorities.map(p => {
+      const list = state.expenses.filter(e => e.priority === p.key);
+      const cardsHtml = list.length
+        ? list.map(exp => {
+            const splitInfo = exp.supplementCategoryName
+              ? `<div style="font-size:0.82rem;color:#fcd34d;margin-top:4px;">مُكمَّل من صنف آخر: ${escapeHtml(exp.supplementCategoryName)} (${fmtNum(exp.supplementAmount, exp.currency)} ${currLabel(exp.currency)})</div>`
+              : "";
+            return `
+              <div class="item-card" style="margin-bottom:8px;">
+                <div class="item-top">
+                  <div>
+                    <span class="badge ${p.badgeClass}">${p.title}</span>
+                    <strong style="margin-right:6px;">${fmtNum(exp.amount, exp.currency)} ${currLabel(exp.currency)}</strong>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn-primary btn-sm" data-edit-exp="${exp.id}">تعديل</button>
+                    <button class="btn-danger btn-sm" data-del-exp="${exp.id}">حذف</button>
+                  </div>
+                </div>
+                <div style="font-size:0.85rem;color:var(--muted);">
+                  الصنف: <strong>${escapeHtml(exp.categoryName)}</strong>${exp.note ? ` — ${escapeHtml(exp.note)}` : ""}
+                </div>
+                ${splitInfo}
+                <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;">${escapeHtml(exp.date)}</div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg" style="padding:10px;">لا توجد مصروفات في قسم ${p.title}.</div>`;
+
+      return `<div class="section-box"><div class="section-head"><strong>${p.title} (${list.length})</strong></div>${cardsHtml}</div>`;
+    }).join("");
+  }
+
+  function renderDebtLog() {
+    const box = document.getElementById("debtLogList");
+    if (!state.debts.length) {
+      box.innerHTML = `<div class="empty-msg">لا توجد ديون مسجلة في السجل.</div>`;
+      return;
+    }
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    box.innerHTML = state.debts.slice().reverse().map(d => {
+      const isMine = d.direction === "mine";
+      const rem = Math.max(0, Number(d.remainingAmount) || 0);
+      const isSettled = rem <= 1e-5;
+      const badgeCls = isSettled ? "b-done" : (isMine ? "b-mine" : "b-owe");
+      const dirText = isMine ? "دين لي (دائن)" : "دين عليي (مدين)";
+      const unReleasedP = Math.max(0, (Number(d.profitNew) || 0) - (Number(d.releasedProfitNew) || 0));
+      const unReleasedS = unReleasedP / SAVINGS_DIVISOR;
+
+      const remUsdEq = (!isSettled && d.currency !== "usd" && rate > 0)
+        ? ` (يعادل ${fmtNum(convertAmount(rem, d.currency, "usd", rate), "usd")} $)`
+        : "";
+
+      const infoLine = isMine
+        ? `الوجهة: ${escapeHtml(d.categoryName || "الحصالة")} | ربح معلّق: <strong style="color:#fde68a;">${fmtNum(unReleasedP, "new")}</strong> | توفير معلّق: <strong style="color:#7dd3fc;">${fmtNum(unReleasedS, "new")}</strong>`
+        : `حالة السداد: ${isSettled ? "مسدد بالكامل" : "متبقي للسداد من الأصناف حسب اختيارك وسعر الصرف"}`;
+
+      const actionBtn = !isSettled
+        ? `<button class="btn-success btn-sm" data-settle-debt="${d.id}">${isMine ? "قبض كل/جزء" : "سداد من الأصناف"}</button>`
+        : `<span class="badge b-done">مكتمل</span>`;
+
+      return `
+        <div class="item-card">
+          <div class="item-top">
+            <div>
+              <span class="badge ${badgeCls}">${dirText}</span>
+              <strong style="margin-right:6px;">${escapeHtml(d.person)}</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${actionBtn}
+              <button class="btn-primary btn-sm" data-edit-debt="${d.id}">تعديل</button>
+              <button class="btn-danger btn-sm" data-del-debt="${d.id}">حذف</button>
+            </div>
+          </div>
+          <div style="font-size:0.86rem;margin-bottom:4px;">
+            المبلغ الكلي: <strong>${fmtNum(d.amount, d.currency)} ${currLabel(d.currency)}</strong>
+            — <span style="color:${isSettled ? "#86efac" : "#fcd34d"};font-weight:700;">المتبقي: ${fmtNum(rem, d.currency)} ${currLabel(d.currency)}${remUsdEq}</span>
+          </div>
+          <div style="font-size:0.82rem;color:var(--muted);">
+            ${infoLine}${d.note ? ` — ${escapeHtml(d.note)}` : ""}
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;">${escapeHtml(d.date)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderDepositLog() {
+    const box = document.getElementById("depLogList");
+    if (!state.deposits.length) {
+      box.innerHTML = `<div class="empty-msg">لا توجد عمليات إيداع مسجلة.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.deposits.slice().reverse().map(dep => {
+      const netAmt = dep.netVaultAmount !== undefined ? dep.netVaultAmount : dep.amount;
+      return `
+        <div class="item-card">
+          <div class="item-top">
+            <strong>المدخل: ${fmtNum(dep.amount, dep.currency)} ${currLabel(dep.currency)}</strong>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-primary btn-sm" data-edit-dep="${dep.id}">تعديل</button>
+              <button class="btn-danger btn-sm" data-del-dep="${dep.id}">حذف</button>
+            </div>
+          </div>
+          <div style="font-size:0.85rem;color:var(--muted);">
+            الصنف: <strong>${escapeHtml(dep.categoryName)}</strong> | الصافي بالحصالة: <strong style="color:#fff;">${fmtNum(netAmt, dep.currency)} ${currLabel(dep.currency)}</strong>
+            ${dep.note ? ` — ${escapeHtml(dep.note)}` : ""}
+          </div>
+          <div style="font-size:0.8rem;color:#86efac;margin-top:3px;">
+            الربح المحسوم: ${fmtNum(dep.profitNew || 0, "new")} جديدة | التوفير المحسوم (÷5): ${fmtNum(dep.savingsNew || 0, "new")} جديدة
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;">${escapeHtml(dep.date)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderExpenseLog() {
+    const box = document.getElementById("expLogList");
+    if (!state.expenses.length) {
+      box.innerHTML = `<div class="empty-msg">لا توجد عمليات سحب مسجلة.</div>`;
+      return;
+    }
+
+    box.innerHTML = state.expenses.slice().reverse().map(exp => `
+      <div class="item-card">
+        <div class="item-top">
+          <div>
+            <span class="badge ${prioBadgeClass(exp.priority)}">${prioLabel(exp.priority)}</span>
+            <strong style="margin-right:6px;">${fmtNum(exp.amount, exp.currency)} ${currLabel(exp.currency)}</strong>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-primary btn-sm" data-edit-exp="${exp.id}">تعديل</button>
+            <button class="btn-danger btn-sm" data-del-exp="${exp.id}">حذف</button>
+          </div>
+        </div>
+        <div style="font-size:0.85rem;color:var(--muted);">
+          الصنف: <strong>${escapeHtml(exp.categoryName)}</strong>
+          ${exp.supplementCategoryName ? ` + مُكمَّل: <strong>${escapeHtml(exp.supplementCategoryName)}</strong>` : ""}
+          ${exp.note ? ` — ${escapeHtml(exp.note)}` : ""}
+        </div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-top:4px;">${escapeHtml(exp.date)}</div>
+      </div>
+    `).join("");
+    }
     
   
