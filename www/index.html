@@ -156,4 +156,254 @@
         </div>
         <div class="row-2">
           <div
+<script>
+(function() {
+  const PROFIT_UNIT_NEW = 10;
+  const SAVINGS_DIVISOR = 5;
+  const STORAGE_KEY = "CHAD_A_V_S_VAULT_V3";
+
+  const BACKUP_FOLDER = "Download/Chad A. V. S";
+  const BACKUP_LATEST_FILE = "ChadAVS_Backup_Latest.json";
+  const BACKUP_PREV_FILE = "ChadAVS_Backup_Previous.json";
+
+  let pendingSupplement = null;
+
+  let state = {
+    rateUsdToNew: 0,
+    generalVaultNew: 0,
+    generalVaultUsd: 0,
+    categories: [],
+    deposits: [],
+    expenses: [],
+    debts: [],
+    lastAutoBackupDate: ""
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 3500);
+  }
+
+  function roundUsd(n) {
+    const num = Number(n) || 0;
+    return Number.isFinite(num) ? Math.round((num + Number.EPSILON) * 100) / 100 : 0;
+  }
+
+  function fmtNew(n) {
+    const num = Number(n) || 0;
+    if (!Number.isFinite(num)) return "0";
+    return Number.isInteger(num) ? num.toLocaleString("en-US") : num.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  function fmtUsd(n) {
+    const num = roundUsd(n);
+    return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtCurr(n, curr) {
+    return curr === "usd" ? fmtUsd(n) : fmtNew(n);
+  }
+
+  function currLabel(c) {
+    return c === "usd" ? "دولار $" : "ل.س جديدة";
+  }
+
+  function prioLabel(p) {
+    return p === "necessities" ? "الضروريات" : (p === "normal" ? "عادية" : "كماليات");
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function nowStamp() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function dateKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function normalizeCategory(c) {
+    const origP = Number(c.originalProfitNew ?? c.realizedProfitNew ?? 0) || 0;
+    return {
+      id: c.id || ("cat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      name: String(c.name || "صنف"),
+      balanceNew: Number(c.balanceNew) || 0,
+      balanceUsd: roundUsd(Number(c.balanceUsd) || 0),
+      profitPerTenNew: Number(c.profitPerTenNew) || 0,
+      originalProfitNew: origP
+    };
+  }
+
+  function normalizeDebt(d) {
+    const amt = Number(d.amount) || 0;
+    const rem = d.remainingAmount !== undefined ? Number(d.remainingAmount) : amt;
+    return {
+      id: d.id || ("debt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      direction: d.direction === "owe" ? "owe" : "mine",
+      scope: d.scope === "general" ? "general" : "category",
+      person: String(d.person || "غير محدد"),
+      categoryId: d.categoryId || "",
+      categoryName: d.categoryName || "",
+      currency: d.currency === "usd" ? "usd" : "new",
+      amount: d.currency === "usd" ? roundUsd(amt) : amt,
+      remainingAmount: Math.max(0, d.currency === "usd" ? roundUsd(rem) : rem),
+      note: d.note || "",
+      date: d.date || nowStamp()
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("CHAD_A_V_S_VAULT_V2");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = {
+          rateUsdToNew: Number(parsed.rateUsdToNew) || 0,
+          generalVaultNew: Number(parsed.generalVaultNew) || 0,
+          generalVaultUsd: roundUsd(Number(parsed.generalVaultUsd) || 0),
+          categories: Array.isArray(parsed.categories) ? parsed.categories.map(normalizeCategory) : [],
+          deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          debts: Array.isArray(parsed.debts) ? parsed.debts.map(normalizeDebt) : [],
+          lastAutoBackupDate: String(parsed.lastAutoBackupDate || "")
+        };
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+   function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (_) {
+      showToast("تعذر حفظ البيانات محلياً");
+      return false;
+    }
+  }
+
+  function convertAmount(amount, fromCurr, toCurr, customRate) {
+    const val = Number(amount) || 0;
+    if (val === 0 || fromCurr === toCurr) return toCurr === "usd" ? roundUsd(val) : val;
+    const rate = customRate !== undefined ? Number(customRate) : (Number(state.rateUsdToNew) || 0);
+    if (rate <= 0) return NaN;
+    if (fromCurr === "usd" && toCurr === "new") return val * rate;
+    if (fromCurr === "new" && toCurr === "usd") return roundUsd(val / rate);
+    return NaN;
+  }
+
+  // القاعدة:
+  // الربح الأصلي = (المبلغ بالليرة الجديدة ÷ 10) × قيمة الربح الثابتة للصنف
+  // التوفير = الربح الأصلي ÷ 5
+  // الربح الصافي للصنف = الربح الأصلي - التوفير
+  // المضاف لرصيد الصنف في الحصالة = المبلغ المدخل - الربح الأصلي
+  function computeSplit(cat, grossAmount, curr, customRate) {
+    const val = curr === "usd" ? roundUsd(grossAmount) : (Number(grossAmount) || 0);
+    const ratePerTen = Number(cat.profitPerTenNew) || 0;
+    if (val <= 0 || ratePerTen <= 0) {
+      return { grossAmount: val, netVaultAmount: val, originalProfitNew: 0, netProfitNew: 0, savingsNew: 0 };
+    }
+
+    const grossInNew = convertAmount(val, curr, "new", customRate);
+    if (Number.isNaN(grossInNew) || grossInNew <= 0) return null;
+
+    const originalProfitNew = (grossInNew / PROFIT_UNIT_NEW) * ratePerTen;
+    const savingsNew = originalProfitNew / SAVINGS_DIVISOR;
+    const netProfitNew = originalProfitNew - savingsNew;
+
+    const dedInCurr = convertAmount(originalProfitNew, "new", curr, customRate);
+    if (Number.isNaN(dedInCurr)) return null;
+
+    let netVaultAmount = Math.max(0, val - dedInCurr);
+    if (curr === "usd") netVaultAmount = roundUsd(netVaultAmount);
+
+    return { grossAmount: val, netVaultAmount, originalProfitNew, netProfitNew, savingsNew };
+  }
+
+  function applyDepositToCategory(cat, grossAmount, curr, customRate) {
+    const sp = computeSplit(cat, grossAmount, curr, customRate);
+    if (!sp) return null;
+    if (curr === "new") cat.balanceNew = (Number(cat.balanceNew) || 0) + sp.netVaultAmount;
+    else cat.balanceUsd = roundUsd((Number(cat.balanceUsd) || 0) + sp.netVaultAmount);
+    cat.originalProfitNew = (Number(cat.originalProfitNew) || 0) + sp.originalProfitNew;
+    return sp;
+  }
+
+  function getCategoryBalanceInCurr(cat, targetCurr, customRate) {
+    const bNew = Number(cat.balanceNew) || 0;
+    const bUsd = Number(cat.balanceUsd) || 0;
+    if (targetCurr === "new") {
+      if (bUsd === 0) return bNew;
+      const u2n = convertAmount(bUsd, "usd", "new", customRate);
+      return Number.isNaN(u2n) ? NaN : bNew + u2n;
+    } else {
+      if (bNew === 0) return roundUsd(bUsd);
+      const n2u = convertAmount(bNew, "new", "usd", customRate);
+      return Number.isNaN(n2u) ? NaN : roundUsd(bUsd + n2u);
+    }
+  }
+
+  function deductFromCategory(cat, amountNeeded, curr, customRate) {
+    let rem = curr === "usd" ? roundUsd(amountNeeded) : (Number(amountNeeded) || 0);
+    if (rem <= 0) return true;
+    const avail = getCategoryBalanceInCurr(cat, curr, customRate);
+    if (Number.isNaN(avail) || avail + 1e-5 < rem) return false;
+
+    const directProp = curr === "new" ? "balanceNew" : "balanceUsd";
+    const directBal = Number(cat[directProp]) || 0;
+    const takeDirect = Math.min(directBal, rem);
+    cat[directProp] = curr === "usd" ? roundUsd(directBal - takeDirect) : (directBal - takeDirect);
+    rem = curr === "usd" ? roundUsd(rem - takeDirect) : (rem - takeDirect);
+
+    if (rem > 1e-5) {
+      const otherCurr = curr === "new" ? "usd" : "new";
+      const otherProp = otherCurr === "new" ? "balanceNew" : "balanceUsd";
+      const otherBal = Number(cat[otherProp]) || 0;
+      const neededInOther = convertAmount(rem, curr, otherCurr, customRate);
+      if (Number.isNaN(neededInOther)) return false;
+      cat[otherProp] = otherCurr === "usd" ? Math.max(0, roundUsd(otherBal - neededInOther)) : Math.max(0, otherBal - neededInOther);
+    }
+    return true;
+  }
+
+  function getTotals() {
+    let sumNew = Number(state.generalVaultNew) || 0;
+    let sumUsd = Number(state.generalVaultUsd) || 0;
+    let totalOriginalProfitNew = 0;
+
+    state.categories.forEach(cat => {
+      sumNew += Number(cat.balanceNew) || 0;
+      sumUsd += Number(cat.balanceUsd) || 0;
+      totalOriginalProfitNew += Number(cat.originalProfitNew) || 0;
+    });
+
+    const rate = Number(state.rateUsdToNew) || 0;
+    const totalVaultNew = sumNew + (rate > 0 ? sumUsd * rate : 0);
+    const totalVaultUsd = rate > 0 ? roundUsd(totalVaultNew / rate) : roundUsd(sumUsd);
+
+    const totalSavingsNew = totalOriginalProfitNew / SAVINGS_DIVISOR;
+    const totalNetProfitNew = totalOriginalProfitNew - totalSavingsNew;
+
+    return { totalVaultNew, totalVaultUsd, totalNetProfitNew, totalSavingsNew };
+  }
+
+  function renderMainVault() {
+    const t = getTotals();
+    document.getElementById("vaultSummaryMain").textContent =
+      `الحصالة: ${fmtNew(t.totalVaultNew)} ل.س جديدة | ${fmtUsd(t.totalVaultUsd)} $`;
+    document.getElementById("vaultProfitInline").textContent =
+      `الربح: ${fmtNew(t.totalNetProfitNew)} ل.س جديدة`;
+    document.getElementById("vaultSavingsInline").textContent =
+      `التوفير: ${fmtNew(t.totalSavingsNew)} ل.س جديدة`;
+    document.getElementById("rateInput").value = state.rateUsdToNew || "";
+  }
   
