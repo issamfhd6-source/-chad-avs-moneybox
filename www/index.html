@@ -1149,9 +1149,210 @@
         } else if (cat) {
           if (!deductFromCategory(cat, effectiveInPayCurr, payCurr, opRate)) {
             showToast("رصيد الصنف غير كافٍ لدفع هذه الدفعة"); return;
+            
           }
         }
       }
+            ،  document.getElementById("submitExpBtn").addEventListener("click", () => {
+    hideSupplementBox();
+    const priority = document.getElementById("expPrioSelect").value;
+    const cat = state.categories.find(c => c.id === document.getElementById("expCatSelect").value);
+    const curr = document.getElementById("expCurrSelect").value === "usd" ? "usd" : "new";
+    const rawAmt = Number(document.getElementById("expAmountInput").value);
+    const amount = curr === "usd" ? roundUsd(rawAmt) : rawAmt;
+    const note = document.getElementById("expNoteInput").value.trim();
+    if (!cat) { showToast("اختر صنفاً"); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { showToast("أدخل قيمة سحب صحيحة"); return; }
+
+    const avail = getCategoryBalanceInCurr(cat, curr);
+    if (Number.isNaN(avail)) { showToast("أدخل سعر صرف الدولار أولاً"); return; }
+
+    if (avail + 1e-5 >= amount) {
+      if (!deductFromCategory(cat, amount, curr)) { showToast("تعذر خصم المبلغ"); return; }
+      state.expenses.push({ id: "exp_" + Date.now(), priority, categoryId: cat.id, categoryName: cat.name, currency: curr, amount, note, date: nowStamp() });
+      document.getElementById("expAmountInput").value = ""; document.getElementById("expNoteInput").value = "";
+      saveState(); renderMainVault(); renderVaultCategories(); renderExpensesAll(); showToast("تم السحب من الحصالة");
+    } else {
+      openSupplementBox(cat, curr, amount, Math.max(0, avail), note, priority);
+    }
+  });
+
+  document.getElementById("confirmSuppBtn").addEventListener("click", () => {
+    if (!pendingSupplement) return;
+    const mainCat = state.categories.find(c => c.id === pendingSupplement.mainCatId);
+    const suppCat = state.categories.find(c => c.id === document.getElementById("suppCatSelect").value);
+    if (!mainCat || !suppCat || mainCat.id === suppCat.id) return;
+
+    const { curr, mainTake, shortfall, totalAmount, note, priority } = pendingSupplement;
+    if (mainTake > 0 && !deductFromCategory(mainCat, mainTake, curr)) { showToast("فشل الخصم الأساسي"); return; }
+    if (shortfall > 0 && !deductFromCategory(suppCat, shortfall, curr)) { showToast("فشل الخصم المُكمِّل"); return; }
+
+    state.expenses.push({
+      id: "exp_" + Date.now(), priority, categoryId: mainCat.id, categoryName: mainCat.name,
+      supplementCategoryId: suppCat.id, supplementCategoryName: suppCat.name, supplementAmount: shortfall,
+      currency: curr, amount: totalAmount, note, date: nowStamp()
+    });
+    hideSupplementBox();
+    document.getElementById("expAmountInput").value = ""; document.getElementById("expNoteInput").value = "";
+    saveState(); renderMainVault(); renderVaultCategories(); renderExpensesAll(); showToast("تم السحب الذكي بنجاح");
+  });
+
+  function openEditModal(title, htmlContent, onSave) {
+    document.getElementById("editModalTitle").textContent = title;
+    document.getElementById("editModalBody").innerHTML = htmlContent + `<div style="margin-top:10px;"><button class="btn-ok" id="confirmEditBtn" style="width:100%;">حفظ التعديل</button></div>`;
+    openModal("editModal");
+    document.getElementById("confirmEditBtn").onclick = () => { onSave(); closeModal("editModal"); };
+  }
+
+  document.addEventListener("click", e => {
+    const t = e.target;
+    if (t.dataset.settleDebt) openSettleDebtModal(t.dataset.settleDebt);
+    if (t.dataset.editCat) {
+      const cat = state.categories.find(c => c.id === t.dataset.editCat);
+      if (!cat) return;
+      openEditModal("تعديل الصنف", `
+        <div class="field"><label>اسم الصنف</label><input type="text" id="edCatName" value="${escapeHtml(cat.name)}"></div>
+        <div class="field"><label>الربح لكل 10 ل.س جديدة</label><input type="number" step="any" id="edCatPR" value="${cat.profitPerTenNew || 0}"></div>
+        <div class="field"><label>رصيد الصنف (ل.س جديدة)</label><input type="number" step="any" id="edCatNew" value="${cat.balanceNew || 0}"></div>
+        <div class="field"><label>رصيد الصنف (دولار $)</label><input type="number" step="any" id="edCatUsd" value="${fmtUsd(cat.balanceUsd || 0).replace(/,/g, "")}"></div>
+        <div class="field"><label>الربح الأصلي التراكمي (ل.س جديدة)</label><input type="number" step="any" id="edCatOrigP" value="${cat.originalProfitNew || 0}"></div>
+      `, () => {
+        const n = document.getElementById("edCatName").value.trim();
+        if (n) cat.name = n;
+        cat.profitPerTenNew = Number(document.getElementById("edCatPR").value) || 0;
+        cat.balanceNew = Number(document.getElementById("edCatNew").value) || 0;
+        cat.balanceUsd = roundUsd(Number(document.getElementById("edCatUsd").value) || 0);
+        cat.originalProfitNew = Number(document.getElementById("edCatOrigP").value) || 0;
+        saveState(); refreshSelects(); renderVaultCategories(); renderMainVault(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delCat) { state.categories = state.categories.filter(c => c.id !== t.dataset.delCat); saveState(); refreshSelects(); renderVaultCategories(); renderMainVault(); showToast("تم الحذف"); }
+    if (t.dataset.editDebt) {
+      const d = state.debts.find(x => x.id === t.dataset.editDebt);
+      if (!d) return;
+      openEditModal("تعديل الدين", `<div class="field"><label>الاسم / الجهة</label><input type="text" id="edDPerson" value="${escapeHtml(d.person)}"></div><div class="field"><label>البيان</label><input type="text" id="edDNote" value="${escapeHtml(d.note || "")}"></div>`, () => {
+        d.person = document.getElementById("edDPerson").value.trim() || "غير محدد"; d.note = document.getElementById("edDNote").value.trim(); saveState(); renderDebtLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delDebt) { state.debts = state.debts.filter(x => x.id !== t.dataset.delDebt); saveState(); renderDebtLog(); showToast("تم الحذف"); }
+    if (t.dataset.editDep) {
+      const dep = state.deposits.find(d => d.id === t.dataset.editDep);
+      if (!dep) return;
+      openEditModal("تعديل البيان", `<div class="field"><label>البيان</label><input type="text" id="edDepNote" value="${escapeHtml(dep.note || "")}"></div>`, () => {
+        dep.note = document.getElementById("edDepNote").value.trim(); saveState(); renderDepositLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delDep) { state.deposits = state.deposits.filter(d => d.id !== t.dataset.delDep); saveState(); renderDepositLog(); showToast("تم الحذف"); }
+    if (t.dataset.editExp) {
+      const exp = state.expenses.find(x => x.id === t.dataset.editExp);
+      if (!exp) return;
+      openEditModal("تعديل البيان", `<div class="field"><label>البيان</label><input type="text" id="edExpNote" value="${escapeHtml(exp.note || "")}"></div>`, () => {
+        exp.note = document.getElementById("edExpNote").value.trim(); saveState(); renderExpensesAll(); renderExpenseLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delExp) { state.expenses = state.expenses.filter(x => x.id !== t.dataset.delExp); saveState(); renderExpensesAll(); renderExpenseLog(); showToast("تم الحذف"); }
+  });
+
+  let calcExpr = "", calcLastVal = 0;
+  function updateCalcView() {
+    document.getElementById("calcExpr").textContent = calcExpr;
+    if (!calcExpr) { document.getElementById("calcRes").textContent = "0"; calcLastVal = 0; return; }
+    try {
+      const res = Function(`"use strict"; return (${calcExpr.replace(/[^0-9+\-*/.%()]/g, "")})`)();
+      if (typeof res === "number" && Number.isFinite(res)) { calcLastVal = res; document.getElementById("calcRes").textContent = fmtNew(res); }
+    } catch (_) {}
+  }
+  document.getElementById("calcKeys").addEventListener("click", e => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    if (k === "C") { calcExpr = ""; updateCalcView(); }
+    else if (k === "DEL") { calcExpr = calcExpr.slice(0, -1); updateCalcView(); }
+    else if (k === "=") { updateCalcView(); if (Number.isFinite(calcLastVal)) { calcExpr = String(calcLastVal); document.getElementById("calcExpr").textContent = ""; document.getElementById("calcRes").textContent = fmtNew(calcLastVal); } }
+    else { calcExpr += k; updateCalcView(); }
+  });
+  document.getElementById("applyCalcRate").addEventListener("click", () => { document.getElementById("rateInput").value = calcLastVal || 0; closeModal("calcModal"); });
+  document.getElementById("applyCalcDep").addEventListener("click", () => { document.getElementById("depAmountInput").value = calcLastVal || 0; closeModal("calcModal"); openModal("vaultModal"); });
+  document.getElementById("applyCalcExp").addEventListener("click", () => { document.getElementById("expAmountInput").value = calcLastVal || 0; closeModal("calcModal"); refreshSelects(); renderExpensesAll(); openModal("expModal"); });
+
+  async function writeTwoGenerationBackup(isSilentAuto) {
+    const jsonStr = JSON.stringify({ app: "Chad A. V. S", exportedAt: nowStamp(), data: state }, null, 2);
+    try {
+      const fsPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+      if (fsPlugin) {
+        const Directory = window.Capacitor.Plugins.Directory || { ExternalStorage: "EXTERNAL_STORAGE" };
+        const Encoding = window.Capacitor.Plugins.Encoding || { UTF8: "utf8" };
+        const latestPath = `${BACKUP_FOLDER}/${BACKUP_LATEST_FILE}`;
+        const prevPath = `${BACKUP_FOLDER}/${BACKUP_PREV_FILE}`;
+        try {
+          const existingLatest = await fsPlugin.readFile({ path: latestPath, directory: Directory.ExternalStorage, encoding: Encoding.UTF8 });
+          if (existingLatest && existingLatest.data) {
+            await fsPlugin.writeFile({ path: prevPath, data: existingLatest.data, directory: Directory.ExternalStorage, encoding: Encoding.UTF8, recursive: true });
+          }
+        } catch (_) {}
+        await fsPlugin.writeFile({ path: latestPath, data: jsonStr, directory: Directory.ExternalStorage, encoding: Encoding.UTF8, recursive: true });
+        if (!isSilentAuto) showToast(`تم حفظ النسخة الحديثة والسابقة في: ${BACKUP_FOLDER}`);
+        return true;
+      }
+    } catch (e) { console.error(e); }
+
+    try {
+      const prevLocal = localStorage.getItem(STORAGE_KEY + "_PREV_EXPORT");
+      if (prevLocal) localStorage.setItem(STORAGE_KEY + "_PREV_READY", prevLocal);
+      localStorage.setItem(STORAGE_KEY + "_PREV_EXPORT", jsonStr);
+    } catch (_) {}
+
+    if (!isSilentAuto) {
+      const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = BACKUP_LATEST_FILE; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("تم تصدير النسخة الحديثة");
+    }
+    return true;
+  }
+
+  document.getElementById("exportDataBtn").addEventListener("click", () => writeTwoGenerationBackup(false));
+  document.getElementById("importDataBtn").addEventListener("click", () => { const inp = document.getElementById("importFileInput"); inp.value = ""; inp.click(); });
+  document.getElementById("importFileInput").addEventListener("change", e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const parsed = JSON.parse(String(ev.target.result || ""));
+        const src = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
+        if (!src || !Array.isArray(src.categories)) { showToast("ملف غير صالح"); return; }
+        state = {
+          rateUsdToNew: Number(src.rateUsdToNew) || 0,
+          generalVaultNew: Number(src.generalVaultNew) || 0,
+          generalVaultUsd: roundUsd(Number(src.generalVaultUsd) || 0),
+          categories: src.categories.map(normalizeCategory),
+          deposits: Array.isArray(src.deposits) ? src.deposits : [],
+          expenses: Array.isArray(src.expenses) ? src.expenses : [],
+          debts: Array.isArray(src.debts) ? src.debts.map(normalizeDebt) : [],
+          lastAutoBackupDate: String(src.lastAutoBackupDate || "")
+        };
+        saveState(); renderMainVault(); refreshSelects(); renderVaultCategories(); renderExpensesAll();
+        showToast("تم استيراد البيانات بنجاح");
+      } catch (_) { showToast("تعذر قراءة الملف"); }
+    };
+    reader.readAsText(file, "utf-8");
+  });
+
+  setInterval(() => {
+    const now = new Date(), today = dateKey();
+    if (now.getHours() === 1 && now.getMinutes() === 0 && state.lastAutoBackupDate !== today) {
+      state.lastAutoBackupDate = today; saveState(); writeTwoGenerationBackup(true);
+    }
+  }, 30000);
+
+  loadState(); renderMainVault(); refreshSelects(); renderVaultCategories(); renderExpensesAll();
+})();
+</script>
+</body>
+  </html>
+  
 
       const nextRem = Math.max(0, rem - effectiveInDebt);
       d.remainingAmount = d.currency === "usd" ? roundUsd(nextRem) : nextRem;
@@ -1159,4 +1360,203 @@
       showToast("تم تسجيل الدفعة وتحديث الأرصدة");
     };
   }
+    document.getElementById("submitExpBtn").addEventListener("click", () => {
+    hideSupplementBox();
+    const priority = document.getElementById("expPrioSelect").value;
+    const cat = state.categories.find(c => c.id === document.getElementById("expCatSelect").value);
+    const curr = document.getElementById("expCurrSelect").value === "usd" ? "usd" : "new";
+    const rawAmt = Number(document.getElementById("expAmountInput").value);
+    const amount = curr === "usd" ? roundUsd(rawAmt) : rawAmt;
+    const note = document.getElementById("expNoteInput").value.trim();
+    if (!cat) { showToast("اختر صنفاً"); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { showToast("أدخل قيمة سحب صحيحة"); return; }
+
+    const avail = getCategoryBalanceInCurr(cat, curr);
+    if (Number.isNaN(avail)) { showToast("أدخل سعر صرف الدولار أولاً"); return; }
+
+    if (avail + 1e-5 >= amount) {
+      if (!deductFromCategory(cat, amount, curr)) { showToast("تعذر خصم المبلغ"); return; }
+      state.expenses.push({ id: "exp_" + Date.now(), priority, categoryId: cat.id, categoryName: cat.name, currency: curr, amount, note, date: nowStamp() });
+      document.getElementById("expAmountInput").value = ""; document.getElementById("expNoteInput").value = "";
+      saveState(); renderMainVault(); renderVaultCategories(); renderExpensesAll(); showToast("تم السحب من الحصالة");
+    } else {
+      openSupplementBox(cat, curr, amount, Math.max(0, avail), note, priority);
+    }
+  });
+
+  document.getElementById("confirmSuppBtn").addEventListener("click", () => {
+    if (!pendingSupplement) return;
+    const mainCat = state.categories.find(c => c.id === pendingSupplement.mainCatId);
+    const suppCat = state.categories.find(c => c.id === document.getElementById("suppCatSelect").value);
+    if (!mainCat || !suppCat || mainCat.id === suppCat.id) return;
+
+    const { curr, mainTake, shortfall, totalAmount, note, priority } = pendingSupplement;
+    if (mainTake > 0 && !deductFromCategory(mainCat, mainTake, curr)) { showToast("فشل الخصم الأساسي"); return; }
+    if (shortfall > 0 && !deductFromCategory(suppCat, shortfall, curr)) { showToast("فشل الخصم المُكمِّل"); return; }
+
+    state.expenses.push({
+      id: "exp_" + Date.now(), priority, categoryId: mainCat.id, categoryName: mainCat.name,
+      supplementCategoryId: suppCat.id, supplementCategoryName: suppCat.name, supplementAmount: shortfall,
+      currency: curr, amount: totalAmount, note, date: nowStamp()
+    });
+    hideSupplementBox();
+    document.getElementById("expAmountInput").value = ""; document.getElementById("expNoteInput").value = "";
+    saveState(); renderMainVault(); renderVaultCategories(); renderExpensesAll(); showToast("تم السحب الذكي بنجاح");
+  });
+
+  function openEditModal(title, htmlContent, onSave) {
+    document.getElementById("editModalTitle").textContent = title;
+    document.getElementById("editModalBody").innerHTML = htmlContent + `<div style="margin-top:10px;"><button class="btn-ok" id="confirmEditBtn" style="width:100%;">حفظ التعديل</button></div>`;
+    openModal("editModal");
+    document.getElementById("confirmEditBtn").onclick = () => { onSave(); closeModal("editModal"); };
+  }
+
+  document.addEventListener("click", e => {
+    const t = e.target;
+    if (t.dataset.settleDebt) openSettleDebtModal(t.dataset.settleDebt);
+    if (t.dataset.editCat) {
+      const cat = state.categories.find(c => c.id === t.dataset.editCat);
+      if (!cat) return;
+      openEditModal("تعديل الصنف", `
+        <div class="field"><label>اسم الصنف</label><input type="text" id="edCatName" value="${escapeHtml(cat.name)}"></div>
+        <div class="field"><label>الربح لكل 10 ل.س جديدة</label><input type="number" step="any" id="edCatPR" value="${cat.profitPerTenNew || 0}"></div>
+        <div class="field"><label>رصيد الصنف (ل.س جديدة)</label><input type="number" step="any" id="edCatNew" value="${cat.balanceNew || 0}"></div>
+        <div class="field"><label>رصيد الصنف (دولار $)</label><input type="number" step="any" id="edCatUsd" value="${fmtUsd(cat.balanceUsd || 0).replace(/,/g, "")}"></div>
+        <div class="field"><label>الربح الأصلي التراكمي (ل.س جديدة)</label><input type="number" step="any" id="edCatOrigP" value="${cat.originalProfitNew || 0}"></div>
+      `, () => {
+        const n = document.getElementById("edCatName").value.trim();
+        if (n) cat.name = n;
+        cat.profitPerTenNew = Number(document.getElementById("edCatPR").value) || 0;
+        cat.balanceNew = Number(document.getElementById("edCatNew").value) || 0;
+        cat.balanceUsd = roundUsd(Number(document.getElementById("edCatUsd").value) || 0);
+        cat.originalProfitNew = Number(document.getElementById("edCatOrigP").value) || 0;
+        saveState(); refreshSelects(); renderVaultCategories(); renderMainVault(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delCat) { state.categories = state.categories.filter(c => c.id !== t.dataset.delCat); saveState(); refreshSelects(); renderVaultCategories(); renderMainVault(); showToast("تم الحذف"); }
+    if (t.dataset.editDebt) {
+      const d = state.debts.find(x => x.id === t.dataset.editDebt);
+      if (!d) return;
+      openEditModal("تعديل الدين", `<div class="field"><label>الاسم / الجهة</label><input type="text" id="edDPerson" value="${escapeHtml(d.person)}"></div><div class="field"><label>البيان</label><input type="text" id="edDNote" value="${escapeHtml(d.note || "")}"></div>`, () => {
+        d.person = document.getElementById("edDPerson").value.trim() || "غير محدد"; d.note = document.getElementById("edDNote").value.trim(); saveState(); renderDebtLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delDebt) { state.debts = state.debts.filter(x => x.id !== t.dataset.delDebt); saveState(); renderDebtLog(); showToast("تم الحذف"); }
+    if (t.dataset.editDep) {
+      const dep = state.deposits.find(d => d.id === t.dataset.editDep);
+      if (!dep) return;
+      openEditModal("تعديل البيان", `<div class="field"><label>البيان</label><input type="text" id="edDepNote" value="${escapeHtml(dep.note || "")}"></div>`, () => {
+        dep.note = document.getElementById("edDepNote").value.trim(); saveState(); renderDepositLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delDep) { state.deposits = state.deposits.filter(d => d.id !== t.dataset.delDep); saveState(); renderDepositLog(); showToast("تم الحذف"); }
+    if (t.dataset.editExp) {
+      const exp = state.expenses.find(x => x.id === t.dataset.editExp);
+      if (!exp) return;
+      openEditModal("تعديل البيان", `<div class="field"><label>البيان</label><input type="text" id="edExpNote" value="${escapeHtml(exp.note || "")}"></div>`, () => {
+        exp.note = document.getElementById("edExpNote").value.trim(); saveState(); renderExpensesAll(); renderExpenseLog(); showToast("تم التعديل");
+      });
+    }
+    if (t.dataset.delExp) { state.expenses = state.expenses.filter(x => x.id !== t.dataset.delExp); saveState(); renderExpensesAll(); renderExpenseLog(); showToast("تم الحذف"); }
+  });
+
+  let calcExpr = "", calcLastVal = 0;
+  function updateCalcView() {
+    document.getElementById("calcExpr").textContent = calcExpr;
+    if (!calcExpr) { document.getElementById("calcRes").textContent = "0"; calcLastVal = 0; return; }
+    try {
+      const res = Function(`"use strict"; return (${calcExpr.replace(/[^0-9+\-*/.%()]/g, "")})`)();
+      if (typeof res === "number" && Number.isFinite(res)) { calcLastVal = res; document.getElementById("calcRes").textContent = fmtNew(res); }
+    } catch (_) {}
+  }
+  document.getElementById("calcKeys").addEventListener("click", e => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    if (k === "C") { calcExpr = ""; updateCalcView(); }
+    else if (k === "DEL") { calcExpr = calcExpr.slice(0, -1); updateCalcView(); }
+    else if (k === "=") { updateCalcView(); if (Number.isFinite(calcLastVal)) { calcExpr = String(calcLastVal); document.getElementById("calcExpr").textContent = ""; document.getElementById("calcRes").textContent = fmtNew(calcLastVal); } }
+    else { calcExpr += k; updateCalcView(); }
+  });
+  document.getElementById("applyCalcRate").addEventListener("click", () => { document.getElementById("rateInput").value = calcLastVal || 0; closeModal("calcModal"); });
+  document.getElementById("applyCalcDep").addEventListener("click", () => { document.getElementById("depAmountInput").value = calcLastVal || 0; closeModal("calcModal"); openModal("vaultModal"); });
+  document.getElementById("applyCalcExp").addEventListener("click", () => { document.getElementById("expAmountInput").value = calcLastVal || 0; closeModal("calcModal"); refreshSelects(); renderExpensesAll(); openModal("expModal"); });
+
+  async function writeTwoGenerationBackup(isSilentAuto) {
+    const jsonStr = JSON.stringify({ app: "Chad A. V. S", exportedAt: nowStamp(), data: state }, null, 2);
+    try {
+      const fsPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+      if (fsPlugin) {
+        const Directory = window.Capacitor.Plugins.Directory || { ExternalStorage: "EXTERNAL_STORAGE" };
+        const Encoding = window.Capacitor.Plugins.Encoding || { UTF8: "utf8" };
+        const latestPath = `${BACKUP_FOLDER}/${BACKUP_LATEST_FILE}`;
+        const prevPath = `${BACKUP_FOLDER}/${BACKUP_PREV_FILE}`;
+        try {
+          const existingLatest = await fsPlugin.readFile({ path: latestPath, directory: Directory.ExternalStorage, encoding: Encoding.UTF8 });
+          if (existingLatest && existingLatest.data) {
+            await fsPlugin.writeFile({ path: prevPath, data: existingLatest.data, directory: Directory.ExternalStorage, encoding: Encoding.UTF8, recursive: true });
+          }
+        } catch (_) {}
+        await fsPlugin.writeFile({ path: latestPath, data: jsonStr, directory: Directory.ExternalStorage, encoding: Encoding.UTF8, recursive: true });
+        if (!isSilentAuto) showToast(`تم حفظ النسخة الحديثة والسابقة في: ${BACKUP_FOLDER}`);
+        return true;
+      }
+    } catch (e) { console.error(e); }
+
+    try {
+      const prevLocal = localStorage.getItem(STORAGE_KEY + "_PREV_EXPORT");
+      if (prevLocal) localStorage.setItem(STORAGE_KEY + "_PREV_READY", prevLocal);
+      localStorage.setItem(STORAGE_KEY + "_PREV_EXPORT", jsonStr);
+    } catch (_) {}
+
+    if (!isSilentAuto) {
+      const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = BACKUP_LATEST_FILE; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("تم تصدير النسخة الحديثة");
+    }
+    return true;
+  }
+
+  document.getElementById("exportDataBtn").addEventListener("click", () => writeTwoGenerationBackup(false));
+  document.getElementById("importDataBtn").addEventListener("click", () => { const inp = document.getElementById("importFileInput"); inp.value = ""; inp.click(); });
+  document.getElementById("importFileInput").addEventListener("change", e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const parsed = JSON.parse(String(ev.target.result || ""));
+        const src = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
+        if (!src || !Array.isArray(src.categories)) { showToast("ملف غير صالح"); return; }
+        state = {
+          rateUsdToNew: Number(src.rateUsdToNew) || 0,
+          generalVaultNew: Number(src.generalVaultNew) || 0,
+          generalVaultUsd: roundUsd(Number(src.generalVaultUsd) || 0),
+          categories: src.categories.map(normalizeCategory),
+          deposits: Array.isArray(src.deposits) ? src.deposits : [],
+          expenses: Array.isArray(src.expenses) ? src.expenses : [],
+          debts: Array.isArray(src.debts) ? src.debts.map(normalizeDebt) : [],
+          lastAutoBackupDate: String(src.lastAutoBackupDate || "")
+        };
+        saveState(); renderMainVault(); refreshSelects(); renderVaultCategories(); renderExpensesAll();
+        showToast("تم استيراد البيانات بنجاح");
+      } catch (_) { showToast("تعذر قراءة الملف"); }
+    };
+    reader.readAsText(file, "utf-8");
+  });
+
+  setInterval(() => {
+    const now = new Date(), today = dateKey();
+    if (now.getHours() === 1 && now.getMinutes() === 0 && state.lastAutoBackupDate !== today) {
+      state.lastAutoBackupDate = today; saveState(); writeTwoGenerationBackup(true);
+    }
+  }, 30000);
+
+  loadState(); renderMainVault(); refreshSelects(); renderVaultCategories(); renderExpensesAll();
+})();
+</script>
+</body>
+  </html>
   
