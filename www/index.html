@@ -716,4 +716,242 @@
   </div>
 
   <div class="toast" id="toast"></div>
+  <script>
+(function() {
+  const OLD_PER_NEW = 100; // 1 ل.س جديدة = 100 ل.س قديمة (10 جديدة = 1000 قديمة)
+  const PROFIT_UNIT_NEW = 10;
+  const SAVINGS_DIVISOR = 5;
+  const STORAGE_KEY = "CHAD_A_V_S_VAULT_V2";
+
+  const BACKUP_FOLDER = "Download/Chad A. V. S";
+  const BACKUP_LATEST_FILE = "ChadAVS_Backup_Latest.json";
+  const BACKUP_PREV_FILE = "ChadAVS_Backup_Previous.json";
+
+  let pendingSupplement = null;
+
+  let state = {
+    rateUsdToNew: 0,
+    categories: [],
+    deposits: [],
+    expenses: [],
+    debts: [],
+    lastAutoBackupDate: ""
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 3600);
+  }
+
+  function normalizeCategory(c) {
+    return {
+      id: c.id || ("cat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      name: String(c.name || "صنف"),
+      balanceNew: Number(c.balanceNew) || 0,
+      balanceOld: Number(c.balanceOld) || 0,
+      balanceUsd: Number(c.balanceUsd) || 0,
+      profitPerTenNew: Number(c.profitPerTenNew) || 0,
+      realizedProfitNew: Number(c.realizedProfitNew ?? c.accumulatedProfitNew) || 0
+    };
+  }
+
+  function normalizeDebt(d) {
+    const amt = Number(d.amount) || 0;
+    const rem = d.remainingAmount !== undefined ? Number(d.remainingAmount) : amt;
+    const totalP = Number(d.profitNew) || 0;
+    const totalS = Number(d.savingsNew) || (totalP / SAVINGS_DIVISOR);
+    const relP = d.releasedProfitNew !== undefined ? Number(d.releasedProfitNew) : 0;
+    const relS = d.releasedSavingsNew !== undefined ? Number(d.releasedSavingsNew) : 0;
+    return {
+      id: d.id || ("debt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      direction: d.direction === "owe" ? "owe" : "mine",
+      targetMode: d.targetMode || "vault",
+      person: String(d.person || "غير محدد"),
+      categoryId: d.categoryId || "",
+      categoryName: d.categoryName || "",
+      currency: d.currency || "new",
+      amount: amt,
+      remainingAmount: Math.max(0, rem),
+      profitNew: totalP,
+      savingsNew: totalS,
+      releasedProfitNew: relP,
+      releasedSavingsNew: relS,
+      note: d.note || "",
+      date: d.date || nowStamp()
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("CHAD_A_V_S_VAULT_V1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = {
+          rateUsdToNew: Number(parsed.rateUsdToNew) || 0,
+          categories: Array.isArray(parsed.categories) ? parsed.categories.map(normalizeCategory) : [],
+          deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          debts: Array.isArray(parsed.debts) ? parsed.debts.map(normalizeDebt) : [],
+          lastAutoBackupDate: String(parsed.lastAutoBackupDate || "")
+        };
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      showToast("تعذر حفظ البيانات محلياً");
+      return false;
+    }
+  }
+
+  function nowStamp() {
+    const d = new Date();
+    const days = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    return `${days[d.getDay()]} ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function dateKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function roundUsd(n) {
+    const num = Number(n) || 0;
+    return Number.isFinite(num) ? Math.round((num + Number.EPSILON) * 100) / 100 : 0;
+  }
+
+  function fmtNum(n, curr) {
+    const num = Number(n) || 0;
+    if (!Number.isFinite(num)) return "0";
+    if (curr === "usd") {
+      return roundUsd(num).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return Number.isInteger(num) ? num.toLocaleString("en-US") : num.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  function currLabel(c) {
+    return c === "new" ? "ل.س جديدة" : (c === "old" ? "ل.س قديمة" : (c === "usd" ? "دولار $" : c));
+  }
+
+  function prioLabel(p) {
+    return p === "necessities" ? "الضروريات" : (p === "normal" ? "عادية" : "كماليات");
+  }
+
+  function prioBadgeClass(p) {
+    return p === "necessities" ? "b-nec" : (p === "normal" ? "b-nor" : "b-lux");
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function convertAmount(amount, fromCurr, toCurr, customRate) {
+    const val = Number(amount) || 0;
+    if (val === 0 || fromCurr === toCurr) return toCurr === "usd" ? roundUsd(val) : val;
+    const rate = customRate !== undefined ? Number(customRate) : (Number(state.rateUsdToNew) || 0);
+
+    let inNew = 0;
+    if (fromCurr === "new") inNew = val;
+    else if (fromCurr === "old") inNew = val / OLD_PER_NEW;
+    else if (fromCurr === "usd") {
+      if (rate <= 0) return NaN;
+      inNew = val * rate;
+    }
+
+    if (toCurr === "new") return inNew;
+    if (toCurr === "old") return inNew * OLD_PER_NEW;
+    if (toCurr === "usd") {
+      if (rate <= 0) return NaN;
+      return roundUsd(inNew / rate);
+    }
+    return 0;
+  }
+
+  // حساب الربح والتوفير (الربح ÷ 5) وحسمهما من المبلغ المدخل ليبقى الصافي للحصالة
+  function splitIncomingForVault(cat, grossAmount, curr) {
+    const val = Number(grossAmount) || 0;
+    const ratePerTenNew = Number(cat.profitPerTenNew) || 0;
+    if (val <= 0 || ratePerTenNew <= 0) {
+      return { grossAmount: val, netVaultAmount: curr === "usd" ? roundUsd(val) : val, profitNew: 0, savingsNew: 0 };
+    }
+
+    const grossInNew = convertAmount(val, curr, "new");
+    if (!Number.isFinite(grossInNew) || grossInNew <= 0) {
+      return { grossAmount: val, netVaultAmount: curr === "usd" ? roundUsd(val) : val, profitNew: 0, savingsNew: 0 };
+    }
+
+    const profitNew = (grossInNew / PROFIT_UNIT_NEW) * ratePerTenNew;
+    const savingsNew = profitNew / SAVINGS_DIVISOR;
+    const totalDeductionInNew = profitNew + savingsNew;
+    const totalDeductionInCurr = convertAmount(totalDeductionInNew, "new", curr);
+
+    let netVaultAmount = Math.max(0, val - (Number.isFinite(totalDeductionInCurr) ? totalDeductionInCurr : 0));
+    if (curr === "usd") netVaultAmount = roundUsd(netVaultAmount);
+    return { grossAmount: val, netVaultAmount, profitNew, savingsNew };
+  }
+
+  function applyIncomingToVault(cat, grossAmount, curr, realizeProfitNow) {
+    const split = splitIncomingForVault(cat, grossAmount, curr);
+    if (curr === "new") cat.balanceNew = (Number(cat.balanceNew) || 0) + split.netVaultAmount;
+    else if (curr === "old") cat.balanceOld = (Number(cat.balanceOld) || 0) + split.netVaultAmount;
+    else if (curr === "usd") cat.balanceUsd = roundUsd((Number(cat.balanceUsd) || 0) + split.netVaultAmount);
+
+    if (realizeProfitNow) {
+      cat.realizedProfitNew = (Number(cat.realizedProfitNew) || 0) + split.profitNew;
+    }
+    return split;
+  }
+
+  function getCategoryBalanceInCurr(cat, targetCurr, customRate) {
+    const cNew = convertAmount(Number(cat.balanceNew) || 0, "new", targetCurr, customRate);
+    const cOld = convertAmount(Number(cat.balanceOld) || 0, "old", targetCurr, customRate);
+    const cUsd = convertAmount(Number(cat.balanceUsd) || 0, "usd", targetCurr, customRate);
+    if (Number.isNaN(cNew) || Number.isNaN(cOld) || Number.isNaN(cUsd)) return NaN;
+    const total = cNew + cOld + cUsd;
+    return targetCurr === "usd" ? roundUsd(total) : total;
+  }
+
+  function deductFromCategory(cat, amountNeeded, curr, customRate) {
+    let rem = Number(amountNeeded) || 0;
+    if (rem <= 0) return true;
+    const avail = getCategoryBalanceInCurr(cat, curr, customRate);
+    if (Number.isNaN(avail) || avail + 1e-6 < rem) return false;
+
+    const directProp = curr === "new" ? "balanceNew" : (curr === "old" ? "balanceOld" : "balanceUsd");
+    const takeDirect = Math.min(Number(cat[directProp]) || 0, rem);
+    cat[directProp] = curr === "usd" ? roundUsd((Number(cat[directProp]) || 0) - takeDirect) : ((Number(cat[directProp]) || 0) - takeDirect);
+    rem = curr === "usd" ? roundUsd(rem - takeDirect) : (rem - takeDirect);
+
+    const order = curr === "new" ? ["old", "usd"] : (curr === "old" ? ["new", "usd"] : ["new", "old"]);
+    for (const otherCurr of order) {
+      if (rem <= 1e-6) break;
+      const prop = otherCurr === "new" ? "balanceNew" : (otherCurr === "old" ? "balanceOld" : "balanceUsd");
+      const otherBal = Number(cat[prop]) || 0;
+      if (otherBal <= 0) continue;
+
+      const otherInTarget = convertAmount(otherBal, otherCurr, curr, customRate);
+      if (Number.isNaN(otherInTarget) || otherInTarget <= 0) continue;
+
+      if (otherInTarget >= rem - 1e-6) {
+        const neededInOther = convertAmount(rem, curr, otherCurr, customRate);
+        cat[prop] = otherCurr === "usd" ? Math.max(0, roundUsd(otherBal - neededInOther)) : Math.max(0, otherBal - neededInOther);
+        rem = 0;
+      } else {
+        cat[prop] = 0;
+        rem = curr === "usd" ? roundUsd(rem - otherInTarget) : (rem - otherInTarget);
+      }
+    }
+    return rem <= 1e-5;
+  }
+    
   
