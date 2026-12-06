@@ -734,3 +734,250 @@
 
   <div class="toast" id="toast"></div>
   
+<script>
+(function() {
+  // 1 ل.س جديدة = 100 ل.س قديمة (وبالتالي 10 ل.س جديدة = 1000 ل.س قديمة)
+  const OLD_PER_NEW = 100;
+  const PROFIT_UNIT_NEW = 10;
+  const SAVINGS_DIVISOR = 5;
+  const STORAGE_KEY = "CHAD_A_V_S_VAULT_V1";
+
+  const FIXED_BACKUP_FOLDER = "Download/Chad A. V. S";
+  const FIXED_BACKUP_BASENAME = "ChadAVS_Backup";
+
+  let pendingSupplement = null;
+  let pendingDebtSupplement = null;
+
+  let state = {
+    rateUsdToNew: 0,
+    categories: [],
+    deposits: [],
+    expenses: [],
+    debts: [],
+    backupConfig: {
+      format: "csv",
+      mode: "replace",
+      lastAutoDate: "",
+      lastSavedAt: "",
+      lastSavedPath: ""
+    }
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 3600);
+  }
+
+  function normalizeCategory(c) {
+    return {
+      id: c.id || ("cat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      name: String(c.name || "صنف"),
+      balanceNew: Number(c.balanceNew) || 0,
+      balanceOld: Number(c.balanceOld) || 0,
+      balanceUsd: Number(c.balanceUsd) || 0,
+      profitPerTenNew: Number(c.profitPerTenNew) || 0,
+      accumulatedProfitNew: Number(c.accumulatedProfitNew) || 0
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = {
+          rateUsdToNew: Number(parsed.rateUsdToNew) || 0,
+          categories: Array.isArray(parsed.categories) ? parsed.categories.map(normalizeCategory) : [],
+          deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          debts: Array.isArray(parsed.debts) ? parsed.debts : [],
+          backupConfig: Object.assign({
+            format: "csv",
+            mode: "replace",
+            lastAutoDate: "",
+            lastSavedAt: "",
+            lastSavedPath: ""
+          }, parsed.backupConfig || {})
+        };
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      showToast("تعذر حفظ البيانات في التخزين المحلي");
+      return false;
+    }
+  }
+
+  function nowStamp() {
+    const d = new Date();
+    const days = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    const dayName = days[d.getDay()];
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${dayName} ${yyyy}-${mm}-${dd} ${hh}:${min}`;
+  }
+
+  function dateKey() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function fmtNum(n) {
+    const num = Number(n) || 0;
+    if (!Number.isFinite(num)) return "0";
+    return Number.isInteger(num) ? num.toLocaleString("en-US") : num.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function currLabel(c) {
+    if (c === "new") return "ل.س جديدة";
+    if (c === "old") return "ل.س قديمة";
+    if (c === "usd") return "دولار $";
+    return c;
+  }
+
+  function prioLabel(p) {
+    if (p === "necessities") return "الضروريات";
+    if (p === "normal") return "عادية";
+    if (p === "luxuries") return "كماليات";
+    return p;
+  }
+
+  function prioBadgeClass(p) {
+    if (p === "necessities") return "b-nec";
+    if (p === "normal") return "b-nor";
+    return "b-lux";
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function convertAmount(amount, fromCurr, toCurr) {
+    const val = Number(amount) || 0;
+    if (val === 0 || fromCurr === toCurr) return val;
+    const rate = Number(state.rateUsdToNew) || 0;
+
+    let inNew = 0;
+    if (fromCurr === "new") inNew = val;
+    else if (fromCurr === "old") inNew = val / OLD_PER_NEW;
+    else if (fromCurr === "usd") {
+      if (rate <= 0) return NaN;
+      inNew = val * rate;
+    }
+
+    if (toCurr === "new") return inNew;
+    if (toCurr === "old") return inNew * OLD_PER_NEW;
+    if (toCurr === "usd") {
+      if (rate <= 0) return NaN;
+      return inNew / rate;
+    }
+    return 0;
+  }
+
+  function calcIncomingProfitAndSavings(cat, amount, curr) {
+    const ratePerTenNew = Number(cat.profitPerTenNew) || 0;
+    if (ratePerTenNew <= 0) return { profitNew: 0, savingsNew: 0 };
+
+    const amountInNew = convertAmount(amount, curr, "new");
+    if (!Number.isFinite(amountInNew) || amountInNew <= 0) {
+      return { profitNew: 0, savingsNew: 0 };
+    }
+
+    const unitsOfTen = amountInNew / PROFIT_UNIT_NEW;
+    const profitNew = unitsOfTen * ratePerTenNew;
+    const savingsNew = profitNew / SAVINGS_DIVISOR;
+    return { profitNew, savingsNew };
+  }
+
+  function applyIncomingToCategory(cat, amount, curr) {
+    const val = Number(amount) || 0;
+    if (curr === "new") cat.balanceNew = (Number(cat.balanceNew) || 0) + val;
+    else if (curr === "old") cat.balanceOld = (Number(cat.balanceOld) || 0) + val;
+    else if (curr === "usd") cat.balanceUsd = (Number(cat.balanceUsd) || 0) + val;
+
+    const ps = calcIncomingProfitAndSavings(cat, val, curr);
+    cat.accumulatedProfitNew = (Number(cat.accumulatedProfitNew) || 0) + ps.profitNew;
+    return ps;
+  }
+
+  function getCategoryBalanceInCurr(cat, targetCurr) {
+    const bNew = Number(cat.balanceNew) || 0;
+    const bOld = Number(cat.balanceOld) || 0;
+    const bUsd = Number(cat.balanceUsd) || 0;
+
+    const cNew = convertAmount(bNew, "new", targetCurr);
+    const cOld = convertAmount(bOld, "old", targetCurr);
+    const cUsd = convertAmount(bUsd, "usd", targetCurr);
+
+    if (Number.isNaN(cNew) || Number.isNaN(cOld) || Number.isNaN(cUsd)) {
+      return NaN;
+    }
+    return cNew + cOld + cUsd;
+  }
+
+  function deductFromCategory(cat, amountNeeded, curr) {
+    let rem = Number(amountNeeded) || 0;
+    if (rem <= 0) return true;
+
+    const avail = getCategoryBalanceInCurr(cat, curr);
+    if (Number.isNaN(avail) || avail + 1e-9 < rem) {
+      return false;
+    }
+
+    if (curr === "new") {
+      const take = Math.min(cat.balanceNew || 0, rem);
+      cat.balanceNew = (cat.balanceNew || 0) - take;
+      rem -= take;
+    } else if (curr === "old") {
+      const take = Math.min(cat.balanceOld || 0, rem);
+      cat.balanceOld = (cat.balanceOld || 0) - take;
+      rem -= take;
+    } else if (curr === "usd") {
+      const take = Math.min(cat.balanceUsd || 0, rem);
+      cat.balanceUsd = (cat.balanceUsd || 0) - take;
+      rem -= take;
+    }
+
+    const order = curr === "new" ? ["old", "usd"] : (curr === "old" ? ["new", "usd"] : ["new", "old"]);
+    for (const otherCurr of order) {
+      if (rem <= 1e-9) break;
+      const prop = otherCurr === "new" ? "balanceNew" : (otherCurr === "old" ? "balanceOld" : "balanceUsd");
+      const otherBal = Number(cat[prop]) || 0;
+      if (otherBal <= 0) continue;
+
+      const otherInTarget = convertAmount(otherBal, otherCurr, curr);
+      if (Number.isNaN(otherInTarget) || otherInTarget <= 0) continue;
+
+      if (otherInTarget >= rem - 1e-9) {
+        const neededInOther = convertAmount(rem, curr, otherCurr);
+        cat[prop] = Math.max(0, otherBal - neededInOther);
+        rem = 0;
+      } else {
+        cat[prop] = 0;
+        rem -= otherInTarget;
+      }
+    }
+
+    return rem <= 1e-7;
+  }
+  
