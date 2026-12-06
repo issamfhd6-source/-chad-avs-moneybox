@@ -1574,5 +1574,44 @@
       document.querySelectorAll(".debt-split-inp").forEach(inp => inp.addEventListener("input", refreshOweAvailAndPreview));
       refreshOweAvailAndPreview();
 
-      document.getEleme  
-    
+      document.getElementById("confirmOwePayBtn").onclick = () => {
+        const payCurr = document.getElementById("owePayCurrSelect").value;
+        const opRate = Number(document.getElementById("owePayRateInput").value) || 0;
+        const inputs = Array.from(document.querySelectorAll(".debt-split-inp"));
+        const plan = [];
+        let totalPay = 0;
+
+        for (const inp of inputs) {
+          const rawV = Number(inp.value) || 0;
+          const val = payCurr === "usd" ? roundUsd(rawV) : rawV;
+          if (val < 0) { showToast("لا يمكن إدخال قيمة سالبة"); return; }
+          if (val > 0) {
+            const cat = state.categories.find(c => c.id === inp.dataset.catId);
+            const avail = cat ? getCategoryBalanceInCurr(cat, payCurr, opRate) : NaN;
+            if (!cat || Number.isNaN(avail) || avail + 1e-5 < val) {
+              showToast(`رصيد الصنف (${cat ? cat.name : ""}) لا يكفي لسحب ${fmtNum(val, payCurr)}`);
+              return;
+            }
+            plan.push({ cat, val });
+            totalPay += val;
+          }
+        }
+        if (payCurr === "usd") totalPay = roundUsd(totalPay);
+        if (totalPay <= 0) { showToast("أدخل مبلغاً واحداً على الأقل للسحب"); return; }
+
+        const inDebtCurr = convertAmount(totalPay, payCurr, d.currency, opRate);
+        if (Number.isNaN(inDebtCurr)) { showToast("أدخل سعر صرف الدولار أولاً"); return; }
+        if (inDebtCurr > rem + 1e-4) { showToast("المبلغ المسدد أكبر من المتبقي من الدين"); return; }
+
+        plan.forEach(item => deductFromCategory(item.cat, item.val, payCurr, opRate));
+        const nextRem = Math.max(0, rem - inDebtCurr);
+        d.remainingAmount = d.currency === "usd" ? roundUsd(nextRem) : nextRem;
+
+        const remInNew = convertAmount(d.remainingAmount, d.currency, "new", opRate);
+        const remUsdFinal = opRate > 0 ? roundUsd(remInNew / opRate) : (d.currency === "usd" ? roundUsd(d.remainingAmount) : 0);
+
+        saveState(); renderTotals(); renderVaultCategories(); renderDebtLog(); closeModal("settleDebtModal");
+        showToast(`تم السداد — الباقي: ${fmtNum(d.remainingAmount, d.currency)} ${currLabel(d.currency)}${opRate > 0 ? ` (${fmtNum(remUsdFinal, "usd")} $)` : ""}`);
+      };
+    }
+  }
