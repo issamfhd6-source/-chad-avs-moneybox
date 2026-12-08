@@ -487,7 +487,8 @@
         </div>
 
         <div id="debtPreviewBox" class="notice info" style="display:none;"></div>
-        <button class="btn-ok btn-block" id="submitDebtBtn">حفظ الدين</button>
+        <button class="btn-ok btn-block" id="submitDebtBtn">    C.showToast("✅ تم حفظ الدين" + (result.sources?.length ? ` (خُصم من ${result.sources.length} صنف)` : " (وهمي لحين السداد)"));
+      </button>
       </div>
 
       <div class="notice info">
