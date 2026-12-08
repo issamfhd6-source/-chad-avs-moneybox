@@ -18,11 +18,12 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install Capacitor
+      # خطوة إضافية لتثبيت التبعيات التي تتطلبها الأداة
+      - name: Install Capacitor Dependencies
         run: |
           npm install @capacitor/core @capacitor/cli @capacitor/android
 
-      - name: Build APK
+      - name: Build APK with Capacitor Action
         uses: bytevictor/action-capacitor-android@master
         with:
           build-folder-path: '.'
