@@ -1858,8 +1858,8 @@
     const isGeneral = d.scope === "general";
     const isOwe = d.direction === "owe";
     const defaultRate = C.getRateSafe();
-    let hint = "";
-    if (isOwe) hint = "🟥 دين عليي: عند السداد لن يُضاف شيء (المال خُصم عند الإنشاء).";
+    let hint = "";ء);
+        if (isOwe) hint = "🟥 دين عليي: يُخصم مبلغ الدفعة (جزئياً أو كاملاً) من رصيد الأصناف الصافي ويُحدّث الحصالة تلقائياً.";    
     else if (isGeneral) hint = "🟦 دين لي شخصي: يُعاد المبلغ إلى الأصناف المصدر بدون ربح ولا توفير.";
     else hint = "🟩 دين لي على صنف: يُحسب الربح والتوفير على المبلغ المسدد.";
     document.getElementById("settleDebtTitle").textContent = `${isMine ? "قبض دفعة" : "دفع دفعة"} — ${d.person}`;
