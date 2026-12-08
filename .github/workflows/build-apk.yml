@@ -23,7 +23,7 @@ jobs:
           npm install @capacitor/core @capacitor/cli @capacitor/android
 
       - name: Build APK
-        uses: bytevictor/action-capacitor-android@main
+        uses: bytevictor/action-capacitor-android@master
         with:
           build-folder-path: '.'
           app-name: 'ChadAVS'
