@@ -1,26 +1,35 @@
-name: Build APK from HTML
+name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ] # أو اسم الفرع الرئيسي عندك
-  workflow_dispatch: # يسمح لك بتشغيل البناء يدوياً
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
+    name: Build APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build APK with Web-to-App Action
-        uses: darkshredder/web-to-app-action@main
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          build-folder-path: 'build' # المجلد الذي يحتوي على ملفات HTML
-          app-name: 'ChadAVS'       # اسم التطبيق الذي سيظهر على الهاتف
-          output-folder-path: 'apk'  # المجلد الذي سيُحفظ فيه ملف APK
+          node-version: 20
 
-      - name: Upload APK Artifact
+      - name: Install Capacitor
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+
+      - name: Build APK
+        uses: bytevictor/action-capacitor-android@main
+        with:
+          build-folder-path: '.'
+          app-name: 'ChadAVS'
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ChadAVS-apk
-          path: apk/ # يجب أن يطابق output-folder-path
+          name: ChadAVS-APK
+          path: android/app/build/outputs/apk/debug/*.apk
