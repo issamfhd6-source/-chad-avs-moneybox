@@ -306,3 +306,325 @@
     <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;" />
   </div>
   
+<!-- ═══════ إدارة الأموال ═══════ -->
+<div class="modal" id="moneyModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">💰 إدارة الأموال</h3>
+      <button class="btn-sm btn-bad" data-close="moneyModal">رجوع</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="moneyVault">الحصالة والإيداع</button>
+      <button class="tab" data-tab="moneyLog">سجل الإيداعات</button>
+    </div>
+
+    <div class="tab-content" id="tabMoneyVault">
+      <div class="panel">
+        <div class="panel-title">➕ إضافة صنف جديد</div>
+        <div class="row-2">
+          <div class="field"><label for="newCatName">اسم الصنف</label><input type="text" id="newCatName" placeholder="مثال: فول، غاز" /></div>
+          <div class="field"><label for="newCatProfitPerUnit">الربح لكل 10 ل.س</label><input type="number" id="newCatProfitPerUnit" step="any" min="0" placeholder="3" /></div>
+        </div>
+        <div class="field"><label>لون الصنف</label><div class="color-picker" id="colorPickerNew"></div></div>
+        <button class="btn-ok btn-block" id="addCatBtn" style="margin-top:8px;">إضافة الصنف</button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">💵 إيداع في صنف</div>
+        <div class="row-2">
+          <div class="field"><label for="depCatSelect">الصنف</label><select id="depCatSelect"></select></div>
+          <div class="field"><label for="depCurrSelect">العملة</label><select id="depCurrSelect"><option value="new">ل.س جديدة</option><option value="usd">دولار $</option></select></div>
+        </div>
+        <div class="balance-box" id="depCurrentBalance" style="display:none;"></div>
+        <div class="row-2">
+          <div class="field"><label for="depAmountInput">المبلغ المودع</label><input type="number" id="depAmountInput" step="any" min="0" placeholder="0" /></div>
+          <div class="field"><label for="depNoteInput">البيان (اختياري)</label><input type="text" id="depNoteInput" placeholder="ملاحظة" /></div>
+        </div>
+        <div class="field"><label for="depDateInput">تاريخ الإيداع</label><input type="datetime-local" id="depDateInput" /></div>
+        <div id="depPreviewBox" class="notice info" style="display:none;"></div>
+        <button class="btn-ok btn-block" id="addDepBtn">تأكيد الإيداع</button>
+      </div>
+
+      <div id="vaultCategoriesList"></div>
+    </div>
+
+    <div class="tab-content" id="tabMoneyLog" style="display:none;">
+      <div class="search-bar">
+        <input type="text" id="depSearchInput" placeholder="🔍 بحث..." />
+        <select id="depFilterSelect"></select>
+      </div>
+      <div id="depLogList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ الصرف والسجل ═══════ -->
+<div class="modal" id="expenseModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">📤 الصرف والسجل</h3>
+      <button class="btn-sm btn-bad" data-close="expenseModal">رجوع</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="expNew">سحب صنف</button>
+      <button class="tab" data-tab="expPersonal">سحب شخصي</button>
+      <button class="tab" data-tab="expLog">سجل الأصناف</button>
+      <button class="tab" data-tab="expPersonalLog">سجل شخصي</button>
+    </div>
+
+    <div class="tab-content" id="tabExpNew">
+      <div class="panel">
+        <div class="row-2">
+          <div class="field"><label for="expPrioSelect">الأولوية</label><select id="expPrioSelect"><option value="necessities">الضروريات</option><option value="normal" selected>عادية</option><option value="luxuries">كماليات</option></select></div>
+          <div class="field"><label for="expCatSelect">الصنف</label><select id="expCatSelect"></select></div>
+        </div>
+        <div class="balance-box" id="expCurrentBalance" style="display:none;"></div>
+        <div class="row-2">
+          <div class="field"><label for="expCurrSelect">العملة</label><select id="expCurrSelect"><option value="new">ل.س جديدة</option><option value="usd">دولار $</option></select></div>
+          <div class="field"><label for="expAmountInput">قيمة السحب</label><input type="number" id="expAmountInput" step="any" min="0" placeholder="0" /></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label for="expNoteInput">البيان</label><input type="text" id="expNoteInput" placeholder="سبب الصرف" /></div>
+          <div class="field"><label for="expDateInput">تاريخ السحب</label><input type="datetime-local" id="expDateInput" /></div>
+        </div>
+        <div id="supplementBox" class="notice" style="display:none;">
+          <div id="supplementMsg" style="margin-bottom:8px;"></div>
+          <div class="field"><label for="suppCatSelect">الصنف المُكمِّل</label><select id="suppCatSelect"></select></div>
+          <button class="btn-warn btn-block" id="confirmSuppBtn">تأكيد السحب الذكي</button>
+        </div>
+        <button class="btn-bad btn-block" id="submitExpBtn">تنفيذ السحب</button>
+      </div>
+      <div id="expSectionsList"></div>
+    </div>
+
+    <div class="tab-content" id="tabExpPersonal" style="display:none;">
+      <div class="panel">
+        <div class="panel-title">💸 سحب من الربح أو التوفير</div>
+        <div class="field">
+          <label for="personalSourceSelect">المصدر</label>
+          <select id="personalSourceSelect">
+            <option value="profit">الربح الصافي</option>
+            <option value="savings">التوفير</option>
+          </select>
+        </div>
+        <div class="balance-box" id="personalAvailableBox">—</div>
+        <div class="row-2">
+          <div class="field"><label for="personalAmountInput">قيمة السحب (ل.س)</label><input type="number" id="personalAmountInput" step="any" min="0" placeholder="0" /></div>
+          <div class="field"><label for="personalNoteInput">البيان</label><input type="text" id="personalNoteInput" placeholder="سبب السحب" /></div>
+        </div>
+        <div class="field"><label for="personalDateInput">تاريخ السحب</label><input type="datetime-local" id="personalDateInput" /></div>
+        <button class="btn-bad btn-block" id="submitPersonalBtn">تنفيذ السحب الشخصي</button>
+      </div>
+      <div id="personalWithdrawalsSummary"></div>
+    </div>
+
+    <div class="tab-content" id="tabExpLog" style="display:none;">
+      <div class="search-bar">
+        <input type="text" id="expSearchInput" placeholder="🔍 بحث..." />
+        <select id="expFilterSelect">
+          <option value="all">الكل</option>
+          <option value="necessities">الضروريات</option>
+          <option value="normal">عادية</option>
+          <option value="luxuries">كماليات</option>
+        </select>
+      </div>
+      <div id="expLogList"></div>
+    </div>
+
+    <div class="tab-content" id="tabExpPersonalLog" style="display:none;">
+      <div id="personalLogList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ الديون ═══════ -->
+<div class="modal" id="debtsModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">📋 الديون</h3>
+      <button class="btn-sm btn-bad" data-close="debtsModal">رجوع</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="debtNew">تسجيل دين</button>
+      <button class="tab" data-tab="debtLog">سجل الديون</button>
+    </div>
+
+    <div class="tab-content" id="tabDebtNew">
+      <div class="panel">
+        <div class="row-2">
+          <div class="field">
+            <label for="debtDirSelect">النوع</label>
+            <select id="debtDirSelect">
+              <option value="mine">دين لي (أنا أقرضت)</option>
+              <option value="owe">دين عليي (أنا مقترض)</option>
+            </select>
+          </div>
+          <div class="field"><label for="debtPersonInput">الاسم / الجهة</label><input type="text" id="debtPersonInput" placeholder="مثال: أبو أحمد" /></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label for="debtCurrSelect">العملة</label><select id="debtCurrSelect"><option value="new">ل.س جديدة</option><option value="usd">دولار $</option></select></div>
+          <div class="field"><label for="debtAmountInput">المبلغ الكلي</label><input type="number" id="debtAmountInput" step="any" min="0" placeholder="0" /></div>
+        </div>
+
+        <div class="field" id="debtScopeGroup">
+          <label for="debtScopeSelect">ارتباط الدين</label>
+          <select id="debtScopeSelect">
+            <option value="general">مال خاص (يُخصم من الأصناف ويُعاد كاملاً)</option>
+            <option value="category">مرتبط بصنف (له ربح وتوفير عند السداد)</option>
+          </select>
+        </div>
+
+        <div class="field" id="debtCatGroup">
+          <label for="debtCatSelect">الصنف</label>
+          <select id="debtCatSelect"></select>
+        </div>
+
+        <div class="balance-box" id="debtCurrentBalance" style="display:none;"></div>
+
+        <div class="row-2">
+          <div class="field"><label for="debtNoteInput">البيان (اختياري)</label><input type="text" id="debtNoteInput" placeholder="تفاصيل الدين" /></div>
+          <div class="field"><label for="debtDateInput">تاريخ الدين</label><input type="datetime-local" id="debtDateInput" /></div>
+        </div>
+
+        <div id="debtPreviewBox" class="notice info" style="display:none;"></div>
+        <button class="btn-ok btn-block" id="submitDebtBtn">حفظ الدين</button>
+      </div>
+
+      <div class="notice info">
+        <strong>💡 القواعد:</strong>
+        <div style="margin-top:6px;">• <strong>دين لي (شخصي):</strong> يُخصم من الأصناف الآن، يُعاد كاملاً بدون ربح عند السداد.</div>
+        <div>• <strong>دين لي (على صنف):</strong> يُخزَّن وهمياً، يُضاف كإيداع كامل (ربح + توفير) عند السداد.</div>
+        <div>• <strong>دين عليي:</strong> يُخصم من الصنف المختار الآن، ولا يُعاد عند السداد.</div>
+      </div>
+    </div>
+
+    <div class="tab-content" id="tabDebtLog" style="display:none;">
+      <div id="debtSummaryBar" class="panel" style="display:none;">
+        <div class="row-2" style="margin-bottom:0;">
+          <div><div class="muted">إجمالي دين لي (متبقي)</div><strong style="color:var(--profit);font-size:1rem;" id="debtTotalMine">—</strong></div>
+          <div><div class="muted">إجمالي دين عليي (متبقي)</div><strong style="color:var(--danger);font-size:1rem;" id="debtTotalOwe">—</strong></div>
+        </div>
+      </div>
+      <div class="search-bar">
+        <input type="text" id="debtSearchInput" placeholder="🔍 بحث بالاسم أو الصنف..." />
+        <select id="debtFilterSelect">
+          <option value="all">الكل</option>
+          <option value="mine">دين لي</option>
+          <option value="owe">دين عليي</option>
+          <option value="open">غير مسدد</option>
+          <option value="done">مسدد</option>
+        </select>
+      </div>
+      <div id="debtLogList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة سداد دين -->
+<div class="modal" id="settleDebtModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title" id="settleDebtTitle">تسوية دين</h3>
+      <button class="btn-sm btn-bad" data-close="settleDebtModal">رجوع</button>
+    </div>
+    <div id="settleDebtBody"></div>
+  </div>
+</div>
+
+<!-- ═══════ النسخ الاحتياطي ═══════ -->
+<div class="modal" id="backupModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">💾 النسخ الاحتياطي</h3>
+      <button class="btn-sm btn-bad" data-close="backupModal">رجوع</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📤 تصدير البيانات</div>
+      <div class="muted" style="margin-bottom:8px;">يُصدَّر ملف JSON يحتوي على كل البيانات: الأصناف، الإيداعات، السحوبات، السحوبات الشخصية، الديون، إعدادات السعر.</div>
+      <button class="btn-ok btn-block" id="exportDataBtn">تصدير نسخة كاملة</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📥 استيراد البيانات</div>
+      <div class="notice bad" style="margin-bottom:8px;">
+        ⚠️ <strong>تنبيه:</strong> الاستيراد <u>يستبدل</u> كل البيانات الحالية. احفظ نسخة احتياطية أولاً إن احتجت.
+      </div>
+      <button class="btn-warn btn-block" id="importDataBtn">استيراد من ملف</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ الإدارة البرمجية ═══════ -->
+<div class="modal" id="adminModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">⚙️ الإدارة البرمجية</h3>
+      <button class="btn-sm btn-bad" data-close="adminModal">رجوع</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📦 الأصناف المؤرشفة</div>
+      <div class="muted" style="margin-bottom:8px;">الأصناف المؤرشفة مخفية من القوائم، لكن بياناتها محفوظة. يمكنك استعادتها أو حذفها نهائياً.</div>
+      <div id="archivedList"></div>
+    </div>
+
+    <div class="danger-zone">
+      <h4>⚠️ منطقة الخطر</h4>
+      <div class="muted" style="margin-bottom:10px;">مسح جميع البيانات نهائياً (أصناف، إيداعات، سحوبات، ديون). لا يمكن التراجع إلا من نسخة احتياطية.</div>
+      <button class="btn-bad btn-block" id="resetDataBtn">🗑️ تفريغ جميع البيانات</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ الآلة الحاسبة ═══════ -->
+<div class="modal" id="calcModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title">🧮 الآلة الحاسبة</h3>
+      <button class="btn-sm btn-bad" data-close="calcModal">رجوع</button>
+    </div>
+    <div class="calc-scr"><div id="calcExpr"></div><div id="calcRes">0</div></div>
+    <div class="calc-keys" id="calcKeys">
+      <button data-k="C" class="btn-bad">C</button><button data-k="DEL">⌫</button><button data-k="%">%</button><button data-k="/">÷</button>
+      <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="*">×</button>
+      <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="-">−</button>
+      <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="+">+</button>
+      <button data-k="0">0</button><button data-k="00">00</button><button data-k=".">.</button><button data-k="=" class="btn-ok">=</button>
+    </div>
+    <div class="row-2">
+      <button id="applyCalcRate">📉 لسعر الصرف</button>
+      <button class="btn-ok" id="applyCalcDep">💵 للإيداع</button>
+    </div>
+    <button class="btn-warn btn-block" id="applyCalcExp" style="margin-top:6px;">📤 للسحب</button>
+  </div>
+</div>
+
+<!-- نافذة تعديل عامة -->
+<div class="modal" id="editModal">
+  <div class="box">
+    <div class="box-head">
+      <h3 class="box-title" id="editModalTitle">تعديل</h3>
+      <button class="btn-sm btn-bad" data-close="editModal">رجوع</button>
+    </div>
+    <div id="editModalBody"></div>
+  </div>
+</div>
+
+<!-- نافذة تأكيد عامة -->
+<div class="modal" id="confirmModal">
+  <div class="box" style="max-width:420px;">
+    <div class="box-head">
+      <h3 class="box-title" id="confirmTitle">تأكيد</h3>
+      <button class="btn-sm btn-bad" data-close="confirmModal">إلغاء</button>
+    </div>
+    <div id="confirmBody" style="margin-bottom:12px;line-height:1.6;"></div>
+    <div class="row-2">
+      <button id="confirmCancelBtn">إلغاء</button>
+      <button class="btn-bad" id="confirmOkBtn">تأكيد</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+  
