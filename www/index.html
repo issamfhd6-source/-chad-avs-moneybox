@@ -913,87 +913,8 @@
       rate
     };
   }
-
-  // ═══════════ الديون ═══════════
-  function applyDebtCreation(debt) {
-    // دين لي على صنف: وهمي (لا خصم)
-    if (debt.direction === "mine" && debt.scope === "category") {
-      return { ok: true, note: "دين لي على صنف: يُخزَّن وهمياً دون خصم." };
-    }
-    const sources = [];
-    let rem = debt.currency === "usd" ? roundUsd(debt.amount) : debt.amount;
-    const rate = getRateSafe();
-    let cats = state.categories.filter(c => !c.archived);
-    if (debt.direction === "owe" && debt.categoryId) {
-      const primary = findCategory(debt.categoryId);
-      if (primary && !primary.archived) cats = [primary, ...cats.filter(c => c.id !== primary.id)];
-    }
-    for (const cat of cats) {
-      if (rem <= 1e-5) break;
-      const avail = getCategoryBalanceInCurr(cat, debt.currency, rate);
-      if (Number.isNaN(avail) || avail <= 0) continue;
-      const take = Math.min(avail, rem);
-      if (deductFromCategory(cat, take, debt.currency, rate)) {
-        sources.push({ catId: cat.id, catName: cat.name, amount: take });
-        rem = debt.currency === "usd" ? roundUsd(rem - take) : (rem - take);
-      }
-    }
-    if (rem > 1e-5) {
-      for (const src of sources) {
-        const cat = findCategory(src.catId);
-        if (cat) addToCategory(cat, src.amount, debt.currency);
-      }
-      return { ok: false, msg: `رصيد الأصناف غير كافٍ. غير مغطى: ${fmtCurr(rem, debt.currency)} ${currLabel(debt.currency)}` };
-    }
-    debt.creationSources = sources;
-    return { ok: true, sources };
-  }
-
-  function applyDebtSettlement(debt, payAmount, payCurr, customRate) {
-    const rate = (customRate !== undefined && customRate > 0) ? Number(customRate) : getRateSafe();
-    const inDebtCurr = convertAmount(payAmount, payCurr, debt.currency, rate);
-    if (Number.isNaN(inDebtCurr)) return { ok: false, msg: "أدخل سعر الصرف أولاً." };
-    const effectiveInDebt = Math.min(inDebtCurr, debt.remainingAmount);
-    if (effectiveInDebt <= 0) return { ok: false, msg: "قيمة الدفعة غير صالحة." };
-    const effectiveInPay = convertAmount(effectiveInDebt, debt.currency, payCurr, rate);
-    if (Number.isNaN(effectiveInPay)) return { ok: false, msg: "تعذر التحويل." };
-
-    // دين عليي: يبقى ناقصاً (لا يُضاف شيء عند السداد)
-    if (debt.direction === "owe") {
-      debt.remainingAmount = debt.currency === "usd" ? roundUsd(debt.remainingAmount - effectiveInDebt) : (debt.remainingAmount - effectiveInDebt);
-      debt.settlements.push({ amount: effectiveInPay, currency: payCurr, inDebtCurr: effectiveInDebt, date: nowIso() });
-      return { ok: true, appliedToCategory: false };
-    }
-
-    // دين لي - شخصي: إعادة للمصادر (بلا ربح)
-    if (debt.scope === "general") {
-      if (!debt.creationSources.length) return { ok: false, msg: "لا توجد مصادر خصم محفوظة." };
-      const totalOrig = debt.creationSources.reduce((s, x) => s + x.amount, 0);
-      for (const src of debt.creationSources) {
-        const prop = totalOrig > 0 ? src.amount / totalOrig : 0;
-        const toAdd = payCurr === "usd" ? roundUsd(effectiveInPay * prop) : (effectiveInPay * prop);
-        const cat = findCategory(src.catId);
-        if (cat) addToCategory(cat, toAdd, payCurr);
-      }
-      debt.remainingAmount = debt.currency === "usd" ? roundUsd(debt.remainingAmount - effectiveInDebt) : (debt.remainingAmount - effectiveInDebt);
-      debt.settlements.push({ amount: effectiveInPay, currency: payCurr, inDebtCurr: effectiveInDebt, date: nowIso() });
-      return { ok: true, appliedToCategory: true };
-    }
-
-    // دين لي - على صنف: إيداع كامل (net + ربح + توفير) على المبلغ الفعلي المدفوع
-    const cat = findCategory(debt.categoryId);
-    if (!cat) return { ok: false, msg: "الصنف المرتبط بالدين غير موجود." };
-    const split = computeSplit(cat, effectiveInPay, payCurr, rate);
-    if (!split) return { ok: false, msg: "أدخل سعر الصرف لحساب الربح." };
-    addToCategory(cat, split.netVaultAmount, payCurr);
-    cat.originalProfitNew = (Number(cat.originalProfitNew) || 0) + split.originalProfitNew;
-    debt.remainingAmount = debt.currency === "usd" ? roundUsd(debt.remainingAmount - effectiveInDebt) : (debt.remainingAmount - effectiveInDebt);
-    debt.settlements.push({
-      amount: effectiveInPay, currency: payCurr, inDebtCurr: effectiveInDebt, date: nowIso(),
-      netAdded: split.netVaultAmount, profitNew: split.netProfitNew, savingsNew: split.savingsNew
-    });
-    return { ok: true, appliedToCategory: true, split };
-  }
+  
+  
 
   // ═══════════ السحب الشخصي ═══════════
   function applyPersonalWithdrawal(source, amount, curr, note, date) {
