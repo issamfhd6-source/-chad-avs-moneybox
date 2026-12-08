@@ -1,6 +1,15 @@
 {
-  "name": "chad-avs-app",
+  "name": "chad-a-v-s",
   "version": "1.0.0",
-  "description": "Chad A. V. S App",
-  "private": true
+  "description": "Chad A. V. S Cash Vault App",
+  "private": true,
+  "scripts": {
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/app": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/filesystem": "^6.0.0"
+  }
 }
