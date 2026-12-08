@@ -7,7 +7,6 @@ on:
 
 jobs:
   build:
-    name: Build APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -18,19 +17,44 @@ jobs:
         with:
           node-version: 20
 
-      # خطوة إضافية لتثبيت التبعيات التي تتطلبها الأداة
-      - name: Install Capacitor Dependencies
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Web Directory
+        run: |
+          mkdir www
+          cp index.html www/
+
+      - name: Install Capacitor
         run: |
           npm install @capacitor/core @capacitor/cli @capacitor/android
 
-      - name: Build APK with Capacitor Action
-        uses: bytevictor/action-capacitor-android@master
-        with:
-          build-folder-path: '.'
-          app-name: 'ChadAVS'
+      - name: Init Capacitor
+        run: |
+          npx cap init "ChadAVS" "com.chadavs.app" --web-dir "www"
+
+      - name: Add Android Platform
+        run: |
+          npx cap add android
+
+      - name: Sync Capacitor
+        run: |
+          npx cap sync
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ChadAVS-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
