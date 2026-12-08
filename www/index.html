@@ -1667,3 +1667,353 @@
     updateExpBalance();
     C.showToast("✅ تم السحب الذكي");
   });
+// ═══ السحب الشخصي ═══
+  document.getElementById("personalSourceSelect").addEventListener("change", C.renderPersonalAvailable);
+  C.renderPersonalAvailable();
+
+  document.getElementById("submitPersonalBtn").addEventListener("click", () => {
+    const source = document.getElementById("personalSourceSelect").value === "savings" ? "savings" : "profit";
+    const curr = "new";
+    const amount = Number(document.getElementById("personalAmountInput").value);
+    const note = document.getElementById("personalNoteInput").value.trim();
+    const dateRaw = document.getElementById("personalDateInput").value;
+    const date = dateRaw || C.nowIso();
+    if (!Number.isFinite(amount) || amount <= 0) { C.showToast("أدخل مبلغاً صحيحاً"); return; }
+    const result = C.applyPersonalWithdrawal(source, amount, curr, note, date);
+    if (!result.ok) { C.showToast(result.msg || "تعذر السحب"); return; }
+    C.saveState(); C.renderMainVault(); C.renderPersonalAvailable(); C.renderPersonalLog();
+    document.getElementById("personalAmountInput").value = "";
+    document.getElementById("personalNoteInput").value = "";
+    document.getElementById("personalDateInput").value = C.nowIso();
+    C.showToast("✅ تم السحب الشخصي");
+  });
+
+  // ═══ الدين ═══
+  function syncDebtScopeVisibility() {
+    const dir = document.getElementById("debtDirSelect").value;
+    const scopeGroup = document.getElementById("debtScopeGroup");
+    const scopeSelect = document.getElementById("debtScopeSelect");
+    const catGroup = document.getElementById("debtCatGroup");
+    if (dir === "owe") {
+      scopeGroup.style.display = "none";
+      scopeSelect.value = "category";
+      catGroup.style.display = "block";
+    } else {
+      scopeGroup.style.display = "block";
+      catGroup.style.display = scopeSelect.value === "category" ? "block" : "none";
+    }
+    updateDebtPreview();
+    updateDebtBalance();
+  }
+  document.getElementById("debtDirSelect").addEventListener("change", syncDebtScopeVisibility);
+  document.getElementById("debtScopeSelect").addEventListener("change", syncDebtScopeVisibility);
+  document.getElementById("debtCatSelect").addEventListener("change", updateDebtBalance);
+
+  function updateDebtPreview() {
+    const box = document.getElementById("debtPreviewBox");
+    const dir = document.getElementById("debtDirSelect").value;
+    const scope = document.getElementById("debtScopeSelect").value;
+    const curr = document.getElementById("debtCurrSelect").value === "usd" ? "usd" : "new";
+    const amt = Number(document.getElementById("debtAmountInput").value) || 0;
+    if (amt <= 0) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    if (dir === "mine" && scope === "general") {
+      box.innerHTML = `<strong>دين لي شخصي:</strong> سيُخصم ${C.fmtCurr(amt, curr)} من الأصناف. عند السداد يُعاد كاملاً بدون ربح.`;
+    } else if (dir === "mine" && scope === "category") {
+      const cat = C.findCategory(document.getElementById("debtCatSelect").value);
+      const sp = cat ? C.computeSplit(cat, amt, curr) : null;
+      if (sp) box.innerHTML = `<strong>دين لي على صنف:</strong> يُخزَّن وهمياً. عند السداد: +${C.fmtNew(sp.netVaultAmount)} رصيد +${C.fmtNew(sp.netProfitNew)} ربح +${C.fmtNew(sp.savingsNew)} توفير.`;
+      else box.innerHTML = `<strong>دين لي على صنف:</strong> أدخل سعر الصرف لعرض التفاصيل.`;
+    } else {
+      box.innerHTML = `<strong>دين عليي:</strong> سيُخصم ${C.fmtCurr(amt, curr)} من الصنف المحدد. عند السداد لن يُضاف شيء.`;
+    }
+  }
+  ["debtDirSelect","debtScopeSelect","debtCurrSelect","debtAmountInput","debtCatSelect"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", updateDebtPreview); el.addEventListener("change", updateDebtPreview); }
+  });
+
+  document.getElementById("submitDebtBtn").addEventListener("click", () => {
+    const dir = document.getElementById("debtDirSelect").value === "owe" ? "owe" : "mine";
+    const scope = dir === "owe" ? "category" : document.getElementById("debtScopeSelect").value;
+    const person = document.getElementById("debtPersonInput").value.trim() || "غير محدد";
+    const curr = document.getElementById("debtCurrSelect").value === "usd" ? "usd" : "new";
+    const raw = Number(document.getElementById("debtAmountInput").value);
+    const amount = curr === "usd" ? C.roundUsd(raw) : raw;
+    const note = document.getElementById("debtNoteInput").value.trim();
+    const dateRaw = document.getElementById("debtDateInput").value;
+    const date = dateRaw || C.nowIso();
+    if (!Number.isFinite(amount) || amount <= 0) { C.showToast("أدخل مبلغاً صحيحاً"); return; }
+    let catId = "", catName = "شخصي";
+    if (scope === "category" || dir === "owe") {
+      const cat = C.findCategory(document.getElementById("debtCatSelect").value);
+      if (!cat) { C.showToast("اختر صنفاً"); return; }
+      catId = cat.id; catName = cat.name;
+    }
+    const debt = C.normalizeDebt({
+      direction: dir, scope, person, categoryId: catId, categoryName: catName,
+      currency: curr, amount, remainingAmount: amount, note, date
+    });
+    const result = C.applyDebtCreation(debt);
+    if (!result.ok) { C.showToast(result.msg || "تعذر إنشاء الدين"); return; }
+    C.state.debts.push(debt);
+    C.saveState(); C.renderMainVault(); C.renderVaultCategories();
+    document.getElementById("debtAmountInput").value = "";
+    document.getElementById("debtNoteInput").value = "";
+    document.getElementById("debtDateInput").value = C.nowIso();
+    document.getElementById("debtPreviewBox").style.display = "none";
+    updateDebtBalance();
+    C.showToast("✅ تم حفظ الدين" + (result.sources?.length ? ` (خُصم من ${result.sources.length} صنف)` : ""));
+  });
+
+  Object.assign(C, { openModal, closeModal, closeTopModal, syncDebtScopeVisibility, hideSupplementBox });
+})();
+</script>
+
+<script>
+// ═══════════ السداد + التعديل/الحذف ═══════════
+(function() {
+  "use strict";
+  const C = window.__CHAD;
+
+  function openEditModal(title, html, onSave) {
+    document.getElementById("editModalTitle").textContent = title;
+    document.getElementById("editModalBody").innerHTML = html +
+      `<div style="margin-top:12px;"><button class="btn-ok btn-block" id="confirmEditBtn">حفظ</button></div>`;
+    C.openModal("editModal");
+    document.getElementById("confirmEditBtn").onclick = () => {
+      if (onSave() !== false) C.closeModal("editModal");
+    };
+  }
+  function openConfirm(title, body, onConfirm) {
+    document.getElementById("confirmTitle").textContent = title;
+    document.getElementById("confirmBody").innerHTML = body;
+    C.openModal("confirmModal");
+    const ok = document.getElementById("confirmOkBtn");
+    const cancel = document.getElementById("confirmCancelBtn");
+    const reset = () => { ok.onclick = null; cancel.onclick = null; };
+    ok.onclick = () => { reset(); C.closeModal("confirmModal"); onConfirm(); };
+    cancel.onclick = () => { reset(); C.closeModal("confirmModal"); };
+  }
+
+  function openSettleDebtModal(debtId) {
+    const d = C.state.debts.find(x => x.id === debtId);
+    if (!d) return;
+    const rem = Math.max(0, Number(d.remainingAmount) || 0);
+    if (rem <= 1e-5) { C.showToast("الدين مسدد بالكامل"); return; }
+    const isMine = d.direction === "mine";
+    const isGeneral = d.scope === "general";
+    const isOwe = d.direction === "owe";
+    const defaultRate = C.getRateSafe();
+    let hint = "";
+    if (isOwe) hint = "🟥 دين عليي: عند السداد لن يُضاف شيء (المال خُصم عند الإنشاء).";
+    else if (isGeneral) hint = "🟦 دين لي شخصي: يُعاد المبلغ إلى الأصناف المصدر بدون ربح ولا توفير.";
+    else hint = "🟩 دين لي على صنف: يُحسب الربح والتوفير على المبلغ المسدد.";
+    document.getElementById("settleDebtTitle").textContent = `${isMine ? "قبض دفعة" : "دفع دفعة"} — ${d.person}`;
+    document.getElementById("settleDebtBody").innerHTML = `
+      <div class="notice info" style="margin-bottom:10px;">${hint}</div>
+      <div class="card">
+        <div>المتبقي: <strong style="color:var(--savings);">${C.fmtCurr(rem, d.currency)} ${C.currLabel(d.currency)}</strong></div>
+        <div class="muted">الكلي: ${C.fmtCurr(d.originalAmount || d.amount, d.currency)}</div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label>عملة الدفعة</label><select id="payCurrSelect">
+          <option value="new" ${d.currency === "new" ? "selected" : ""}>ل.س جديدة</option>
+          <option value="usd" ${d.currency === "usd" ? "selected" : ""}>دولار $</option>
+        </select></div>
+        <div class="field"><label>سعر الصرف</label><input type="number" step="any" id="payRateInput" value="${defaultRate || ""}" placeholder="156"></div>
+      </div>
+      <div class="field"><label>قيمة الدفعة</label><input type="number" step="any" id="payAmtInput" value="${d.currency === "usd" ? C.roundUsd(rem) : rem}"></div>
+      <div class="field"><label>تاريخ الدفعة</label><input type="datetime-local" id="payDateInput" value="${C.nowIso()}"></div>
+      <div class="muted" id="payPreviewText" style="margin-bottom:8px;"></div>
+      <button class="btn-ok btn-block" id="confirmPayDebtBtn">تأكيد الدفعة</button>
+    `;
+    C.openModal("settleDebtModal");
+
+    const updatePreview = () => {
+      const payCurr = document.getElementById("payCurrSelect").value === "usd" ? "usd" : "new";
+      const opRate = Number(document.getElementById("payRateInput").value) || 0;
+      const payVal = Number(document.getElementById("payAmtInput").value) || 0;
+      const pv = document.getElementById("payPreviewText");
+      if (payVal <= 0) { pv.textContent = "أدخل قيمة الدفعة."; return; }
+      if (payCurr !== d.currency && opRate <= 0) { pv.textContent = "أدخل سعر الصرف للتحويل."; return; }
+      const inDebtCurr = C.convertAmount(payVal, payCurr, d.currency, opRate);
+      if (Number.isNaN(inDebtCurr)) { pv.textContent = "أدخل سعر الصرف."; return; }
+      const effective = Math.min(inDebtCurr, rem);
+      const effectiveInPay = C.convertAmount(effective, d.currency, payCurr, opRate);
+      const nextRem = Math.max(0, rem - effective);
+      let extra = "";
+      if (isMine && !isGeneral) {
+        const cat = C.findCategory(d.categoryId);
+        const sp = cat ? C.computeSplit(cat, effectiveInPay, payCurr, opRate) : null;
+        if (sp) extra = `<div style="margin-top:6px;">سيُضاف: <strong>${C.fmtCurr(sp.netVaultAmount, payCurr)}</strong> + ربح <strong style="color:var(--profit)">${C.fmtNew(sp.netProfitNew)}</strong> + توفير <strong style="color:var(--savings)">${C.fmtNew(sp.savingsNew)}</strong></div>`;
+      }
+      pv.innerHTML = `يعادل: <strong>${C.fmtCurr(effective, d.currency)} ${C.currLabel(d.currency)}</strong> | المتبقي بعد: ${C.fmtCurr(nextRem, d.currency)}${extra}`;
+    };
+    ["payCurrSelect","payRateInput","payAmtInput"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updatePreview);
+      document.getElementById(id).addEventListener("change", updatePreview);
+    });
+    updatePreview();
+
+    document.getElementById("confirmPayDebtBtn").onclick = () => {
+      const payCurr = document.getElementById("payCurrSelect").value === "usd" ? "usd" : "new";
+      const opRate = Number(document.getElementById("payRateInput").value) || 0;
+      const rawPay = Number(document.getElementById("payAmtInput").value);
+      const pay = payCurr === "usd" ? C.roundUsd(rawPay) : rawPay;
+      if (!Number.isFinite(pay) || pay <= 0) { C.showToast("أدخل دفعة صحيحة"); return; }
+      if (payCurr !== d.currency && opRate <= 0) { C.showToast("أدخل سعر الصرف"); return; }
+      const result = C.applyDebtSettlement(d, pay, payCurr, opRate);
+      if (!result.ok) { C.showToast(result.msg || "تعذر السداد"); return; }
+      C.saveState(); C.renderMainVault(); C.renderVaultCategories(); C.renderDebtLog();
+      C.closeModal("settleDebtModal");
+      C.showToast("✅ تم تسجيل الدفعة");
+    };
+  }
+
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-settle-debt],[data-edit-cat],[data-del-cat],[data-archive-cat],[data-restore-cat],[data-edit-debt],[data-del-debt],[data-edit-dep],[data-del-dep],[data-edit-exp],[data-del-exp],[data-del-pw]");
+    if (!t) return;
+    const ds = t.dataset;
+
+    if (ds.settleDebt) { openSettleDebtModal(ds.settleDebt); return; }
+
+    if (ds.editCat) {
+      const cat = C.findCategory(ds.editCat); if (!cat) return;
+      openEditModal("تعديل الصنف", `
+        <div class="field"><label>الاسم</label><input type="text" id="edCatName" value="${C.escapeHtml(cat.name)}"></div>
+        <div class="field"><label>الربح لكل 10 ل.س</label><input type="number" step="any" id="edCatPR" value="${cat.profitPerTenNew || 0}"></div>
+        <div class="row-2">
+          <div class="field"><label>رصيد (ل.س)</label><input type="number" step="any" id="edCatNew" value="${cat.balanceNew || 0}"></div>
+          <div class="field"><label>رصيد ($)</label><input type="number" step="any" id="edCatUsd" value="${C.roundUsd(cat.balanceUsd || 0)}"></div>
+        </div>
+        <div class="field"><label>الربح الأصلي التراكمي</label><input type="number" step="any" id="edCatOrigP" value="${cat.originalProfitNew || 0}"></div>
+      `, () => {
+        const n = document.getElementById("edCatName").value.trim(); if (n) cat.name = n;
+        cat.profitPerTenNew = Number(document.getElementById("edCatPR").value) || 0;
+        cat.balanceNew = Number(document.getElementById("edCatNew").value) || 0;
+        cat.balanceUsd = C.roundUsd(Number(document.getElementById("edCatUsd").value) || 0);
+        cat.originalProfitNew = Number(document.getElementById("edCatOrigP").value) || 0;
+        C.saveState(); C.refreshSelects(); C.renderVaultCategories(); C.renderMainVault();
+        C.showToast("✅ تم التعديل");
+      });
+      return;
+    }
+
+    if (ds.delCat) {
+      const cat = C.findCategory(ds.delCat); if (!cat) return;
+      const u = C.categoryUsageCheck(cat.id);
+      if (!u.canDelete) { C.showToast("لا يمكن الحذف — الصنف مرتبط بسجل"); return; }
+      openConfirm("حذف الصنف", `هل تريد حذف "<strong>${C.escapeHtml(cat.name)}</strong>" نهائياً؟`, () => {
+        C.state.categories = C.state.categories.filter(c => c.id !== cat.id);
+        C.saveState(); C.refreshSelects(); C.renderVaultCategories(); C.renderMainVault(); C.renderArchivedList();
+        C.showToast("🗑️ تم الحذف");
+      });
+      return;
+    }
+
+    if (ds.archiveCat) {
+      const cat = C.findCategory(ds.archiveCat); if (!cat) return;
+      const u = C.categoryUsageCheck(cat.id);
+      if (!u.canArchive) { C.showToast("لا يمكن الأرشفة — يوجد دين غير مسدد"); return; }
+      openConfirm("أرشفة الصنف", `سيُخفى "<strong>${C.escapeHtml(cat.name)}</strong>" من القوائم.`, () => {
+        cat.archived = true;
+        C.saveState(); C.refreshSelects(); C.renderVaultCategories(); C.renderMainVault();
+        C.showToast("📦 تمت الأرشفة");
+      });
+      return;
+    }
+
+    if (ds.restoreCat) {
+      const cat = C.findCategory(ds.restoreCat); if (!cat) return;
+      cat.archived = false;
+      C.saveState(); C.refreshSelects(); C.renderArchivedList(); C.renderVaultCategories(); C.renderMainVault();
+      C.showToast("✅ تمت الاستعادة"); return;
+    }
+
+    if (ds.editDebt) {
+      const d = C.state.debts.find(x => x.id === ds.editDebt); if (!d) return;
+      openEditModal("تعديل الدين", `
+        <div class="field"><label>الاسم</label><input type="text" id="edDPerson" value="${C.escapeHtml(d.person)}"></div>
+        <div class="field"><label>البيان</label><input type="text" id="edDNote" value="${C.escapeHtml(d.note || "")}"></div>
+        <div class="field"><label>المبلغ المتبقي</label><input type="number" step="any" id="edDRem" value="${d.remainingAmount}"></div>
+        <div class="field"><label>التاريخ</label><input type="datetime-local" id="edDDate" value="${d.date ? d.date.slice(0,16) : C.nowIso()}"></div>
+      `, () => {
+        d.person = document.getElementById("edDPerson").value.trim() || "غير محدد";
+        d.note = document.getElementById("edDNote").value.trim();
+        const r = Number(document.getElementById("edDRem").value);
+        if (Number.isFinite(r) && r >= 0) d.remainingAmount = d.currency === "usd" ? C.roundUsd(r) : r;
+        const dt = document.getElementById("edDDate").value; if (dt) d.date = dt;
+        C.saveState(); C.renderDebtLog(); C.showToast("✅ تم التعديل");
+      });
+      return;
+    }
+
+    if (ds.delDebt) {
+      const d = C.state.debts.find(x => x.id === ds.delDebt); if (!d) return;
+      const warning = d.creationSources?.length ? `<div class="notice bad">⚠️ سيُلغى الخصم السابق من الأصناف (${d.creationSources.length} صنف).</div>` : "";
+      openConfirm("حذف الدين", `هل تريد حذف دين "<strong>${C.escapeHtml(d.person)}</strong>"؟${warning}`, () => {
+        if (d.creationSources?.length) {
+          for (const src of d.creationSources) {
+            const cat = C.findCategory(src.catId);
+            if (cat) C.addToCategory(cat, src.amount, d.currency);
+          }
+        }
+        C.state.debts = C.state.debts.filter(x => x.id !== d.id);
+        C.saveState(); C.renderMainVault(); C.renderVaultCategories(); C.renderDebtLog();
+        C.showToast("🗑️ تم حذف الدين");
+      });
+      return;
+    }
+
+    if (ds.editDep) {
+      const dep = C.state.deposits.find(x => x.id === ds.editDep); if (!dep) return;
+      openEditModal("تعديل الإيداع", `
+        <div class="muted" style="margin-bottom:8px;">لتعديل المبلغ، احذف الإيداع وأنشئ آخر جديد.</div>
+        <div class="field"><label>البيان</label><input type="text" id="edDepNote" value="${C.escapeHtml(dep.note || "")}"></div>
+        <div class="field"><label>التاريخ</label><input type="datetime-local" id="edDepDate" value="${dep.date ? dep.date.slice(0,16) : C.nowIso()}"></div>
+      `, () => {
+        dep.note = document.getElementById("edDepNote").value.trim();
+        const dt = document.getElementById("edDepDate").value; if (dt) dep.date = dt;
+        C.saveState(); C.renderDepositLog(); C.showToast("✅ تم التعديل");
+      });
+      return;
+    }
+
+    if (ds.delDep) {
+      const dep = C.state.deposits.find(x => x.id === ds.delDep); if (!dep) return;
+      openConfirm("حذف الإيداع", `سيُعكس الإيداع (خصم ${C.fmtCurr(dep.amount, dep.currency)} + إزالة الربح/التوفير). متابعة؟`, () => {
+        const cat = C.findCategory(dep.categoryId);
+        if (cat) {
+          C.deductFromCategory(cat, dep.netVaultAmount, dep.currency);
+          cat.originalProfitNew = Math.max(0, (Number(cat.originalProfitNew) || 0) - (dep.originalProfitNew || 0));
+        }
+        C.state.deposits = C.state.deposits.filter(x => x.id !== dep.id);
+        C.saveState(); C.renderMainVault(); C.renderVaultCategories(); C.renderDepositLog();
+        C.showToast("🗑️ تم حذف الإيداع");
+      });
+      return;
+    }
+
+    if (ds.editExp) {
+      const exp = C.state.expenses.find(x => x.id === ds.editExp); if (!exp) return;
+      openEditModal("تعديل المصروف", `
+        <div class="muted" style="margin-bottom:8px;">لتعديل المبلغ، احذف المصروف وأنشئ آخر جديد.</div>
+        <div class="field"><label>البيان</label><input type="text" id="edExpNote" value="${C.escapeHtml(exp.note || "")}"></div>
+        <div class="field"><label>التاريخ</label><input type="datetime-local" id="edExpDate" value="${exp.date ? exp.date.slice(0,16) : C.nowIso()}"></div>
+      `, () => {
+        exp.note = document.getElementById("edExpNote").value.trim();
+        const dt = document.getElementById("edExpDate").value; if (dt) exp.date = dt;
+        C.saveState(); C.renderExpenseSections(); C.renderExpenseLog(); C.showToast("✅ تم التعديل");
+      });
+      return;
+    }
+
+    if (ds.delExp) {
+      const exp = C.state.expenses.find(x => x.id === ds.delExp); if (!exp) return;
+      openConfirm("حذف المصروف", "سيُعاد المبلغ إلى الصنف المصروف منه. متابعة؟", () => {
+        const cat = C.findCategory(exp.categoryId);
+        if (cat) C.addToCategory(cat, exp.amount - (exp.supplementAmount || 0), exp.currency);
+        if (exp.supplementCategoryId && exp.supplementAmount) {
+          const sCat = C.findCategory(exp.supplementCategoryId);
+          if (
