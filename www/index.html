@@ -2262,3 +2262,23 @@
     };
     document.getElementById("confirmCancelBtn").onclick = () => C.closeModal("confirmModal");
   });
+   // تهيئة
+  function init() {
+    C.loadState();
+    C.renderMainVault(); C.refreshSelects(); C.renderVaultCategories();
+    C.renderExpenseSections(); C.renderDebtLog(); C.renderPersonalLog();
+    ["depDateInput","expDateInput","personalDateInput","debtDateInput"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = C.nowIso();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") C.saveState();
+    });
+    console.log("%c✅ Chad A. V. S — جاهز (v5)", "color:#4b7c4b;font-weight:bold;font-size:14px;");
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+</body>
+</html>
