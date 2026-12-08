@@ -28,7 +28,7 @@ jobs:
 
       - name: Prepare Web Directory
         run: |
-          mkdir www
+          mkdir -p www
           cp index.html www/
 
       - name: Install Capacitor
