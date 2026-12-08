@@ -1703,6 +1703,9 @@
       catGroup.style.display = scopeSelect.value === "category" ? "block" : "none";
     }
     updateDebtPreview();
+        } else {
+      box.innerHTML = `<strong>دين عليي (وهمي عند التسجيل):</strong> لا يُخصم الآن. عند السداد (جزئي أو كامل) يُخصم المبلغ المدفوع من رصيد الأصناف الصافي فينعكس تلقائياً على الحصالة.`;
+  }
     updateDebtBalance();
   }
   document.getElementById("debtDirSelect").addEventListener("change", syncDebtScopeVisibility);
@@ -1768,8 +1771,8 @@
 
   Object.assign(C, { openModal, closeModal, closeTopModal, syncDebtScopeVisibility, hideSupplementBox });
 })();
+  <div>• <strong>دين عليي (وهمي):</strong> يُسجَّل دون خصم الآن، وعند السداد (جزئي أو كامل) يُخصم من رصيد الأصناف المجرد من الأرباح تلقائياً.</div>       
 </script>
-
 <script>
 // ═══════════ السداد + التعديل/الحذف ═══════════
 (function() {
