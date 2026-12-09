@@ -2009,3 +2009,256 @@
         C.state.personalWithdrawals = C.state.personalWithdrawals.filter(x => x.id !== p.id);
         C.saveState(); C.renderMainVault(); C.renderPersonalAvailable(); C.renderPersonalLog();
         C.showToast("🗑️ تم الحذف");
+      });
+      return;
+    }
+  });
+
+  ["debtSearchInput","debtFilterSelect"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", C.renderDebtLog); el.addEventListener("change", C.renderDebtLog); }
+  });
+  ["depSearchInput","depFilterSelect"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", C.renderDepositLog); el.addEventListener("change", C.renderDepositLog); }
+  });
+  ["expSearchInput","expFilterSelect"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", C.renderExpenseLog); el.addEventListener("change", C.renderExpenseLog); }
+  });
+})();
+</script>
+
+<script>
+// ═══════════ الحاسبة + النسخ + التهيئة ═══════════
+(function() {
+  "use strict";
+  const C = window.__CHAD;
+
+  // Parser آمن
+  function tokenize(expr) {
+    const tokens = []; let i = 0;
+    while (i < expr.length) {
+      const ch = expr[i];
+      if (ch === " " || ch === "\t") { i++; continue; }
+      if ("+-*/%()".includes(ch)) { tokens.push({ type: "op", value: ch }); i++; continue; }
+      if (/[0-9.]/.test(ch)) {
+        let num = "";
+        while (i < expr.length && /[0-9.]/.test(expr[i])) { num += expr[i]; i++; }
+        const v = parseFloat(num);
+        if (Number.isFinite(v)) tokens.push({ type: "num", value: v });
+        else return null;
+      } else return null;
+    }
+    return tokens;
+  }
+  function parseExpr(t, p) {
+    let r = parseTerm(t, p); if (!r) return null;
+    while (r.pos < t.length) {
+      const o = t[r.pos];
+      if (o.type !== "op" || (o.value !== "+" && o.value !== "-")) break;
+      const right = parseTerm(t, r.pos + 1); if (!right) return null;
+      r = { value: o.value === "+" ? r.value + right.value : r.value - right.value, pos: right.pos };
+    }
+    return r;
+  }
+  function parseTerm(t, p) {
+    let r = parseFactor(t, p); if (!r) return null;
+    while (r.pos < t.length) {
+      const o = t[r.pos];
+      if (o.type !== "op" || (o.value !== "*" && o.value !== "/" && o.value !== "%")) break;
+      const right = parseFactor(t, r.pos + 1); if (!right) return null;
+      let v;
+      if (o.value === "*") v = r.value * right.value;
+      else if (o.value === "/") { if (Math.abs(right.value) < 1e-12) return null; v = r.value / right.value; }
+      else { if (Math.abs(right.value) < 1e-12) return null; v = r.value % right.value; }
+      r = { value: v, pos: right.pos };
+    }
+    return r;
+  }
+  function parseFactor(t, p) {
+    if (p >= t.length) return null;
+    const o = t[p];
+    if (o.type === "op" && o.value === "-") { const n = parseFactor(t, p + 1); if (!n) return null; return { value: -n.value, pos: n.pos }; }
+    if (o.type === "op" && o.value === "+") return parseFactor(t, p + 1);
+    if (o.type === "op" && o.value === "(") {
+      const inner = parseExpr(t, p + 1); if (!inner) return null;
+      if (inner.pos >= t.length || t[inner.pos].value !== ")") return null;
+      return { value: inner.value, pos: inner.pos + 1 };
+    }
+    if (o.type === "num") return { value: o.value, pos: p + 1 };
+    return null;
+  }
+  function safeEval(expr) {
+    if (!expr) return null;
+    const tk = tokenize(expr); if (!tk || !tk.length) return null;
+    const r = parseExpr(tk, 0); if (!r) return null;
+    if (r.pos !== tk.length) return null;
+    if (!Number.isFinite(r.value)) return null;
+    return r.value;
+  }
+  function updateCalcView() {
+    const expr = C._getCalc().expr;
+    document.getElementById("calcExpr").textContent = expr || "";
+    if (!expr) { document.getElementById("calcRes").textContent = "0"; C._setCalc("", 0); return; }
+    const res = safeEval(expr); if (res === null) return;
+    C._setCalc(expr, res);
+    document.getElementById("calcRes").textContent = C.fmtNew(res);
+  }
+  document.getElementById("calcKeys").addEventListener("click", (e) => {
+    const k = e.target.dataset.k; if (!k) return;
+    let expr = C._getCalc().expr;
+    if (k === "C") { C._setCalc("", 0); document.getElementById("calcExpr").textContent = ""; document.getElementById("calcRes").textContent = "0"; }
+    else if (k === "DEL") { C._setCalc(expr.slice(0, -1), C._getCalc().val); updateCalcView(); }
+    else if (k === "=") {
+      const res = safeEval(expr);
+      if (res !== null) { C._setCalc(String(res), res); document.getElementById("calcExpr").textContent = ""; document.getElementById("calcRes").textContent = C.fmtNew(res); }
+      else C.showToast("تعبير غير صالح");
+    } else { C._setCalc(expr + k, C._getCalc().val); updateCalcView(); }
+  });
+  document.getElementById("applyCalcRate").addEventListener("click", () => { document.getElementById("rateInput").value = C._getCalc().val || 0; C.closeModal("calcModal"); C.showToast("📉 رُحّل (لم يُحفظ)"); });
+  document.getElementById("applyCalcDep").addEventListener("click", () => { document.getElementById("depAmountInput").value = C._getCalc().val || 0; C.closeModal("calcModal"); C.openModal("moneyModal"); });
+  document.getElementById("applyCalcExp").addEventListener("click", () => { document.getElementById("expAmountInput").value = C._getCalc().val || 0; C.closeModal("calcModal"); C.openModal("expenseModal"); });
+
+  // تصدير
+  function downloadFile(json, filename) {
+    try {
+      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      C.showToast("✅ نُزّل ملف النسخة الاحتياطية");
+    } catch (e) {
+      C.showToast("⚠️ تعذر التنزيل — سيُفتح النص");
+      const w = window.open("", "_blank");
+      if (w) w.document.write(`<pre>${C.escapeHtml(json)}</pre>`);
+    }
+  }
+  function exportData() {
+    const payload = {
+      app: "Chad A. V. S", version: 5, exportedAt: C.nowIso(),
+      data: {
+        rateUsdToNew: C.state.rateUsdToNew,
+        categories: C.state.categories,
+        deposits: C.state.deposits,
+        expenses: C.state.expenses,
+        personalWithdrawals: C.state.personalWithdrawals,
+        debts: C.state.debts,
+        debtSettlements: C.state.debtSettlements,
+        lastBackupDate: C.state.lastBackupDate
+      }
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const filename = `ChadAVS_Backup_${C.dateKey()}.json`;
+    downloadFile(json, filename);
+    C.state.lastBackupDate = C.nowIso();
+    C.saveState();
+  }
+  document.getElementById("exportDataBtn").addEventListener("click", () => {
+    if (!C.state.categories.length && !C.state.deposits.length && !C.state.debts.length) { C.showToast("لا توجد بيانات للتصدير"); return; }
+    exportData();
+  });
+
+  // استيراد
+  document.getElementById("importDataBtn").addEventListener("click", () => {
+    const inp = document.getElementById("importFileInput"); inp.value = ""; inp.click();
+  });
+  document.getElementById("importFileInput").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.target.result || ""));
+        const src = parsed?.data && typeof parsed.data === "object" ? parsed.data : parsed;
+        if (!src || !Array.isArray(src.categories)) { C.showToast("⚠️ ملف غير صالح"); return; }
+        const current = C.state;
+        const summary = `
+          <div class="notice info">
+            <strong>📊 البيانات الجديدة (من الملف):</strong>
+            <div class="muted" style="margin-top:6px;line-height:1.8;">
+              • الأصناف: <strong>${(src.categories || []).length}</strong><br>
+              • الإيداعات: <strong>${(src.deposits || []).length}</strong><br>
+              • السحوبات (صنف): <strong>${(src.expenses || []).length}</strong><br>
+              • السحوبات الشخصية: <strong>${(src.personalWithdrawals || []).length}</strong><br>
+              • الديون: <strong>${(src.debts || []).length}</strong>
+            </div>
+          </div>
+          <div class="notice bad">
+            <strong>⚠️ البيانات الحالية (ستُستبدل):</strong>
+            <div class="muted" style="margin-top:6px;line-height:1.8;">
+              • الأصناف: ${current.categories.length} | الإيداعات: ${current.deposits.length}<br>
+              • السحوبات: ${current.expenses.length} | الشخصية: ${current.personalWithdrawals.length}<br>
+              • الديون: ${current.debts.length}
+            </div>
+          </div>
+          <div class="muted" style="text-align:center;margin-top:8px;">هل تريد المتابعة؟</div>
+        `;
+        document.getElementById("confirmTitle").textContent = "استيراد البيانات";
+        document.getElementById("confirmBody").innerHTML = summary;
+        C.openModal("confirmModal");
+        document.getElementById("confirmOkBtn").onclick = () => {
+          try { localStorage.setItem("CHAD_A_V_S_BACKUP_BEFORE_IMPORT", JSON.stringify(current)); } catch (_) {}
+          C.state = {
+            rateUsdToNew: Number(src.rateUsdToNew) || 0,
+            categories: (src.categories || []).map(C.normalizeCategory),
+            deposits: Array.isArray(src.deposits) ? src.deposits : [],
+            expenses: Array.isArray(src.expenses) ? src.expenses : [],
+            personalWithdrawals: Array.isArray(src.personalWithdrawals) ? src.personalWithdrawals.map(C.normalizePersonalWithdrawal) : [],
+            debts: Array.isArray(src.debts) ? src.debts.map(C.normalizeDebt) : [],
+            debtSettlements: Array.isArray(src.debtSettlements) ? src.debtSettlements : [],
+            lastBackupDate: String(src.lastBackupDate || "")
+          };
+          C.saveState();
+          C.renderMainVault(); C.refreshSelects(); C.renderVaultCategories();
+          C.renderDepositLog(); C.renderExpenseLog(); C.renderPersonalLog(); C.renderDebtLog();
+          C.closeModal("confirmModal"); C.closeModal("backupModal");
+          C.showToast("✅ تم الاستيراد بنجاح");
+        };
+        document.getElementById("confirmCancelBtn").onclick = () => C.closeModal("confirmModal");
+      } catch (err) { C.showToast("⚠️ تعذر قراءة الملف"); }
+    };
+    reader.readAsText(file, "utf-8");
+  });
+
+  // تفريغ
+  document.getElementById("resetDataBtn").addEventListener("click", () => {
+    document.getElementById("confirmTitle").textContent = "تفريغ جميع البيانات";
+    document.getElementById("confirmBody").innerHTML = `
+      <div class="notice bad">⚠️ <strong>تحذير:</strong> سيُحذف كل شيء نهائياً (أصناف، إيداعات، سحوبات، ديون).<br>لا يمكن التراجع إلا من نسخة احتياطية.</div>
+      <div class="muted" style="text-align:center;">هل أنت متأكد؟</div>
+    `;
+    C.openModal("confirmModal");
+    document.getElementById("confirmOkBtn").onclick = () => {
+      C.state = { rateUsdToNew: 0, categories: [], deposits: [], expenses: [], personalWithdrawals: [], debts: [], debtSettlements: [], lastBackupDate: "" };
+      C.saveState();
+      C.renderMainVault(); C.refreshSelects(); C.renderVaultCategories();
+      C.renderDepositLog(); C.renderExpenseLog(); C.renderPersonalLog(); C.renderDebtLog(); C.renderArchivedList();
+      C.closeModal("confirmModal"); C.closeModal("adminModal");
+      C.showToast("🗑️ تم تفريغ جميع البيانات");
+    };
+    document.getElementById("confirmCancelBtn").onclick = () => C.closeModal("confirmModal");
+  });
+
+  // تهيئة
+  function init() {
+    C.loadState();
+    C.renderMainVault(); C.refreshSelects(); C.renderVaultCategories();
+    C.renderExpenseSections(); C.renderDebtLog(); C.renderPersonalLog();
+    ["depDateInput","expDateInput","personalDateInput","debtDateInput"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = C.nowIso();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") C.saveState();
+    });
+    console.log("%c✅ Chad A. V. S — جاهز (v5)", "color:#4b7c4b;font-weight:bold;font-size:14px;");
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+</body>
+</html>
