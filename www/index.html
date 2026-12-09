@@ -1390,4 +1390,268 @@
           if (target) target.style.display = "block";
         }
         if (targetId === "moneyLog") C.renderDepositLog();
-        else if (targetId === "expLog") C.renderExpenseLog(
+        else if (targetId === "expLog") C.renderExpenseLog();
+        else if (targetId === "expPersonalLog") C.renderPersonalLog();
+        else if (targetId === "debtLog") C.renderDebtLog();
+      });
+    });
+  });
+
+  function resetTabs(modalId, activeTab) {
+    const modal = document.getElementById(modalId);
+    if (!modal) return;
+    modal.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === activeTab));
+    modal.querySelectorAll(":scope > .box > .tab-content").forEach(tc => tc.style.display = "none");
+    const target = modal.querySelector("#tab" + activeTab.charAt(0).toUpperCase() + activeTab.slice(1));
+    if (target) target.style.display = "block";
+  }
+
+  // فتح النوافذ
+  document.getElementById("openMoneyBtn").addEventListener("click", () => {
+    C.refreshSelects(); C.renderVaultCategories();
+    resetTabs("moneyModal", "moneyVault");
+    document.getElementById("depDateInput").value = C.nowIso();
+    document.getElementById("depPreviewBox").style.display = "none";
+    document.getElementById("depCurrentBalance").style.display = "none";
+    updateDepBalance();
+    openModal("moneyModal");
+  });
+
+  document.getElementById("openExpenseBtn").addEventListener("click", () => {
+    C.refreshSelects(); hideSupplementBox(); C.renderExpenseSections();
+    resetTabs("expenseModal", "expNew");
+    document.getElementById("expDateInput").value = C.nowIso();
+    document.getElementById("personalDateInput").value = C.nowIso();
+    document.getElementById("expCurrentBalance").style.display = "none";
+    updateExpBalance();
+    C.renderPersonalAvailable();
+    openModal("expenseModal");
+  });
+
+  document.getElementById("openDebtsBtn").addEventListener("click", () => {
+    C.refreshSelects(); resetTabs("debtsModal", "debtNew");
+    syncDebtScopeVisibility();
+    document.getElementById("debtPreviewBox").style.display = "none";
+    document.getElementById("debtCurrentBalance").style.display = "none";
+    document.getElementById("debtDateInput").value = C.nowIso();
+    updateDebtBalance();
+    openModal("debtsModal");
+  });
+
+  document.getElementById("openBackupBtn").addEventListener("click", () => openModal("backupModal"));
+  document.getElementById("openAdminBtn").addEventListener("click", () => { C.renderArchivedList(); openModal("adminModal"); });
+  document.getElementById("openCalcBtn").addEventListener("click", () => openModal("calcModal"));
+
+  // حفظ سعر الصرف
+  document.getElementById("saveRateBtn").addEventListener("click", () => {
+    const val = Number(document.getElementById("rateInput").value);
+    if (!Number.isFinite(val) || val < 0) { C.showToast("أدخل سعر صرف صحيحاً"); return; }
+    C.state.rateUsdToNew = val;
+    C.saveState();
+    C.renderMainVault(); C.renderVaultCategories();
+    updateDepBalance(); updateExpBalance(); updateDebtBalance();
+    C.renderPersonalAvailable();
+    C.showToast("✅ تم حفظ سعر الصرف");
+  });
+
+  // Color Picker
+  let selectedNewColor = C.CATEGORY_COLORS[0];
+  function buildColorPicker() {
+    const box = document.getElementById("colorPickerNew");
+    if (!box) return;
+    box.innerHTML = C.CATEGORY_COLORS.map(c =>
+      `<div class="color-chip${c === selectedNewColor ? " selected" : ""}" data-color="${c}" style="background:${c}"></div>`
+    ).join("");
+    box.querySelectorAll(".color-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        selectedNewColor = chip.dataset.color;
+        box.querySelectorAll(".color-chip").forEach(x => x.classList.remove("selected"));
+        chip.classList.add("selected");
+      });
+    });
+  }
+  buildColorPicker();
+
+  // إضافة صنف
+  document.getElementById("addCatBtn").addEventListener("click", () => {
+    const name = document.getElementById("newCatName").value.trim();
+    const profitPerTenNew = Number(document.getElementById("newCatProfitPerUnit").value) || 0;
+    if (!name) { C.showToast("اكتب اسم الصنف"); return; }
+    if (!Number.isFinite(profitPerTenNew) || profitPerTenNew < 0) { C.showToast("قيمة الربح غير صحيحة"); return; }
+    C.state.categories.push(C.normalizeCategory({ name, profitPerTenNew, color: selectedNewColor }));
+    C.saveState(); C.refreshSelects(); C.renderVaultCategories(); C.renderMainVault();
+    document.getElementById("newCatName").value = "";
+    document.getElementById("newCatProfitPerUnit").value = "";
+    selectedNewColor = C.CATEGORY_COLORS[Math.floor(Math.random() * C.CATEGORY_COLORS.length)];
+    buildColorPicker();
+    C.showToast("✅ تمت إضافة الصنف");
+  });
+
+  // عرض رصيد الصنف
+  function updateBalanceDisplay(boxId, catSelectId) {
+    const box = document.getElementById(boxId);
+    const cat = C.findCategory(document.getElementById(catSelectId)?.value);
+    if (!box) return;
+    if (!cat) { box.style.display = "none"; return; }
+    const rate = C.getRateSafe();
+    const bNew = Number(cat.balanceNew) || 0;
+    const bUsd = Number(cat.balanceUsd) || 0;
+    const bNewEq = bNew + (rate > 0 ? bUsd * rate : 0);
+    const bUsdEq = rate > 0 ? C.roundUsd(bNewEq / rate) : C.roundUsd(bUsd);
+    box.style.display = "block";
+    box.innerHTML = `📦 رصيد <strong>${C.escapeHtml(cat.name)}</strong>: <strong>${C.fmtNew(bNewEq)} ل.س</strong>${rate > 0 ? ` | <strong>${C.fmtUsd(bUsdEq)} $</strong>` : ""}`;
+  }
+  function updateDepBalance() { updateBalanceDisplay("depCurrentBalance", "depCatSelect"); updateDepPreview(); }
+  function updateExpBalance() { updateBalanceDisplay("expCurrentBalance", "expCatSelect"); }
+  function updateDebtBalance() { updateBalanceDisplay("debtCurrentBalance", "debtCatSelect"); }
+
+  // معاينة الإيداع
+  function updateDepPreview() {
+    const box = document.getElementById("depPreviewBox");
+    const cat = C.findCategory(document.getElementById("depCatSelect").value);
+    const curr = document.getElementById("depCurrSelect").value === "usd" ? "usd" : "new";
+    const amt = Number(document.getElementById("depAmountInput").value) || 0;
+    if (!cat || amt <= 0 || (!C.hasRate() && curr === "usd")) { box.style.display = "none"; return; }
+    const sp = C.computeSplit(cat, amt, curr);
+    if (!sp) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    box.innerHTML = `<div>سيُضاف للرصيد: <strong>${C.fmtCurr(sp.netVaultAmount, curr)} ${C.currLabel(curr)}</strong></div>
+      <div>الربح الأصلي: <strong>${C.fmtNew(sp.originalProfitNew)} ل.س</strong></div>
+      <div>يُعزل ربح صافي: <strong style="color:var(--profit)">${C.fmtNew(sp.netProfitNew)}</strong> + توفير: <strong style="color:var(--savings)">${C.fmtNew(sp.savingsNew)}</strong></div>`;
+  }
+  ["depCatSelect","depCurrSelect","depAmountInput"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", updateDepBalance); el.addEventListener("change", updateDepBalance); }
+  });
+
+  // تنفيذ الإيداع
+  document.getElementById("addDepBtn").addEventListener("click", () => {
+    const cat = C.findCategory(document.getElementById("depCatSelect").value);
+    const curr = document.getElementById("depCurrSelect").value === "usd" ? "usd" : "new";
+    const raw = Number(document.getElementById("depAmountInput").value);
+    const amount = curr === "usd" ? C.roundUsd(raw) : raw;
+    const note = document.getElementById("depNoteInput").value.trim();
+    const dateRaw = document.getElementById("depDateInput").value;
+    const date = dateRaw || C.nowIso();
+    if (!cat) { C.showToast("اختر صنفاً"); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { C.showToast("أدخل مبلغاً صحيحاً"); return; }
+    if (curr === "usd" && !C.hasRate()) { C.showToast("أدخل سعر الصرف أولاً"); return; }
+    const sp = C.applyDepositToCategory(cat, amount, curr);
+    if (!sp) { C.showToast("تعذر حساب الربح"); return; }
+    C.state.deposits.push({
+      id: C.genId("dep"), categoryId: cat.id, categoryName: cat.name,
+      currency: curr, amount, netVaultAmount: sp.netVaultAmount,
+      originalProfitNew: sp.originalProfitNew, netProfitNew: sp.netProfitNew, savingsNew: sp.savingsNew,
+      note, date
+    });
+    C.saveState(); C.renderVaultCategories(); C.renderMainVault();
+    document.getElementById("depAmountInput").value = "";
+    document.getElementById("depNoteInput").value = "";
+    document.getElementById("depDateInput").value = C.nowIso();
+    document.getElementById("depPreviewBox").style.display = "none";
+    updateDepBalance();
+    C.showToast(`✅ مضاف: ${C.fmtCurr(sp.netVaultAmount, curr)} | ربح: ${C.fmtNew(sp.netProfitNew)} | توفير: ${C.fmtNew(sp.savingsNew)}`);
+  });
+
+  // السحب + Smart Supplement
+  function hideSupplementBox() {
+    C._setPending(null);
+    const box = document.getElementById("supplementBox");
+    if (box) box.style.display = "none";
+  }
+  function openSupplementBox(mainCat, curr, totalAmount, mainAvailable, note, priority, date) {
+    const shortfall = curr === "usd" ? C.roundUsd(Math.max(0, totalAmount - mainAvailable)) : Math.max(0, totalAmount - mainAvailable);
+    const rate = C.getRateSafe();
+    const otherCats = C.state.categories.filter(c => {
+      if (c.id === mainCat.id || c.archived) return false;
+      const bal = C.getCategoryBalanceInCurr(c, curr, rate);
+      return !Number.isNaN(bal) && bal + 1e-5 >= shortfall;
+    });
+    const box = document.getElementById("supplementBox");
+    if (!otherCats.length) {
+      hideSupplementBox();
+      C.showToast(`رصيد "${mainCat.name}" غير كافٍ، ولا يوجد صنف يغطي المتبقي.`);
+      return;
+    }
+    C._setPending({ mainCatId: mainCat.id, mainCatName: mainCat.name, curr, totalAmount, mainTake: mainAvailable, shortfall, note, priority, date });
+    document.getElementById("supplementMsg").innerHTML =
+      `المتاح في "<strong>${C.escapeHtml(mainCat.name)}</strong>": ${C.fmtCurr(mainAvailable, curr)} | يحتاج إكمال: <strong>${C.fmtCurr(shortfall, curr)} ${C.currLabel(curr)}</strong>`;
+    document.getElementById("suppCatSelect").innerHTML = otherCats.map(c =>
+      `<option value="${c.id}">${C.escapeHtml(c.name)} (متاح: ${C.fmtCurr(C.getCategoryBalanceInCurr(c, curr, rate), curr)})</option>`
+    ).join("");
+    box.style.display = "block";
+  }
+
+  document.getElementById("submitExpBtn").addEventListener("click", () => {
+    hideSupplementBox();
+    const priority = document.getElementById("expPrioSelect").value;
+    const cat = C.findCategory(document.getElementById("expCatSelect").value);
+    const curr = document.getElementById("expCurrSelect").value === "usd" ? "usd" : "new";
+    const raw = Number(document.getElementById("expAmountInput").value);
+    const amount = curr === "usd" ? C.roundUsd(raw) : raw;
+    const note = document.getElementById("expNoteInput").value.trim();
+    const dateRaw = document.getElementById("expDateInput").value;
+    const date = dateRaw || C.nowIso();
+    if (!cat) { C.showToast("اختر صنفاً"); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { C.showToast("أدخل قيمة صحيحة"); return; }
+    if (curr === "usd" && !C.hasRate()) { C.showToast("أدخل سعر الصرف أولاً"); return; }
+    const avail = C.getCategoryBalanceInCurr(cat, curr);
+    if (Number.isNaN(avail)) { C.showToast("أدخل سعر الصرف أولاً"); return; }
+    if (avail + 1e-5 >= amount) {
+      if (!C.deductFromCategory(cat, amount, curr)) { C.showToast("تعذر الخصم"); return; }
+      C.state.expenses.push({ id: C.genId("exp"), priority, categoryId: cat.id, categoryName: cat.name, currency: curr, amount, note, date });
+      document.getElementById("expAmountInput").value = "";
+      document.getElementById("expNoteInput").value = "";
+      document.getElementById("expDateInput").value = C.nowIso();
+      C.saveState(); C.renderMainVault(); C.renderVaultCategories(); C.renderExpenseSections();
+      updateExpBalance();
+      C.showToast("✅ تم السحب");
+    } else openSupplementBox(cat, curr, amount, Math.max(0, avail), note, priority, date);
+  });
+
+  document.getElementById("confirmSuppBtn").addEventListener("click", () => {
+    const p = C._getPending();
+    if (!p) return;
+    const mainCat = C.findCategory(p.mainCatId);
+    const suppCat = C.findCategory(document.getElementById("suppCatSelect").value);
+    if (!mainCat || !suppCat || mainCat.id === suppCat.id) return;
+    if (p.mainTake > 0 && !C.deductFromCategory(mainCat, p.mainTake, p.curr)) { C.showToast("فشل الخصم الأساسي"); return; }
+    if (p.shortfall > 0 && !C.deductFromCategory(suppCat, p.shortfall, p.curr)) {
+      if (p.mainTake > 0) C.addToCategory(mainCat, p.mainTake, p.curr);
+      C.showToast("فشل الخصم المُكمِّل"); return;
+    }
+    C.state.expenses.push({
+      id: C.genId("exp"), priority: p.priority,
+      categoryId: mainCat.id, categoryName: mainCat.name,
+      supplementCategoryId: suppCat.id, supplementCategoryName: suppCat.name, supplementAmount: p.shortfall,
+      currency: p.curr, amount: p.totalAmount, note: p.note, date: p.date
+    });
+    hideSupplementBox();
+    document.getElementById("expAmountInput").value = "";
+    document.getElementById("expNoteInput").value = "";
+    document.getElementById("expDateInput").value = C.nowIso();
+    C.saveState(); C.renderMainVault(); C.renderVaultCategories(); C.renderExpenseSections();
+    updateExpBalance();
+    C.showToast("✅ تم السحب الذكي");
+  });
+
+  // السحب الشخصي
+  document.getElementById("personalSourceSelect").addEventListener("change", C.renderPersonalAvailable);
+  C.renderPersonalAvailable();
+
+  document.getElementById("submitPersonalBtn").addEventListener("click", () => {
+    const source = document.getElementById("personalSourceSelect").value === "savings" ? "savings" : "profit";
+    const curr = "new";
+    const amount = Number(document.getElementById("personalAmountInput").value);
+    const note = document.getElementById("personalNoteInput").value.trim();
+    const dateRaw = document.getElementById("personalDateInput").value;
+    const date = dateRaw || C.nowIso();
+    if (!Number.isFinite(amount) || amount <= 0) { C.showToast("أدخل مبلغاً صحيحاً"); return; }
+    const result = C.applyPersonalWithdrawal(source, amount, curr, note, date);
+    if (!result.ok) { C.showToast(result.msg || "تعذر السحب"); return; }
+    C.saveState(); C.renderMainVault(); C.renderPersonalAvailable(); C.renderPersonalLog();
+    document.getElementById("personalAmountInput").value = "";
+    document.getElementById("personalNoteInput").value = "";
+    document.getElementById("personalDateInput").value = C.nowIso();
+    C.showToast("✅ تم السحب الشخصي");
+  });
